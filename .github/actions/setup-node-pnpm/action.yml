@@ -70,4 +70,6 @@ runs:
       shell: bash
       env:
         ONNXRUNTIME_NODE_INSTALL: skip
-      run: pnpm install --frozen-lockfile
+        npm_config_onnxruntime_node_install: skip
+      # Serialize lifecycle scripts as a fallback: two ONNX versions can otherwise race in their temporary extraction directory.
+      run: pnpm install --frozen-lockfile --child-concurrency=1
