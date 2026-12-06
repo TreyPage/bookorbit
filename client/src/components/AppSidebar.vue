@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Orbit } from '@lucide/vue'
 import type { Library } from '@bookorbit/types'
 import { formatCompactNumber } from '@/i18n/formatters'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarRail, SidebarSeparator, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
@@ -145,13 +144,13 @@ async function onLibrarySaved(library: Library) {
           @click="handleNavigate"
         >
           <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-(--shell-radius) bg-primary ring-1 ring-(--shell-accent-line)"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-(--shell-radius) bg-[#203D2D] ring-1 ring-(--shell-accent-line)"
             aria-hidden="true"
           >
-            <Orbit :size="21" class="text-primary-foreground" />
+            <img src="/tomeward-icon.svg" alt="" class="size-9 rounded-(--shell-radius)" />
           </div>
           <span class="truncate font-serif text-[18px] font-semibold leading-none text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-            Book<span class="text-primary"> Orbit</span>
+            Tome<span class="text-primary">ward</span>
           </span>
         </RouterLink>
         <SidebarTrigger

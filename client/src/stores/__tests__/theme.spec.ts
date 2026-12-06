@@ -230,12 +230,12 @@ describe('useThemeStore', () => {
       document.documentElement.removeAttribute('data-surface')
     })
 
-    it('starts on the Nostalgia style with the teal accent and steel palette', () => {
+    it('starts on the Nostalgia style with the green accent and steel palette', () => {
       setActivePinia(createPinia())
       const store = useThemeStore()
 
       expect(store.style).toBe('nostalgia')
-      expect(store.accent).toBe('teal')
+      expect(store.accent).toBe('green')
       expect(store.surfacePalette).toBe('steel')
       expect(document.documentElement.getAttribute('data-style')).toBe('nostalgia')
       expect(document.documentElement.getAttribute('data-surface')).toBe('steel')

@@ -10226,10 +10226,10 @@
       "collectionsEmptyHint": "Collections group books you pick by hand."
     },
     "legalNotices": {
-      "about": "About BookOrbit",
+      "about": "About Tomeward",
       "trigger": "Legal notices",
-      "title": "About BookOrbit",
-      "description": "BookOrbit attribution, licensing, and source code.",
+      "title": "About Tomeward",
+      "description": "Tomeward attribution, licensing, and source code.",
       "poweredBy": "Powered by BookOrbit",
       "originalDevelopment": "This software contains material originally developed as BookOrbit.",
       "copyright": "Copyright (C) 2025-2026 neon.",

@@ -335,6 +335,7 @@ jobs:
           IMAGE_NAME: ${{ github.repository }}
         run: |
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           IMAGE_LOWER=$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')
           echo "image_name=${IMAGE_LOWER}" >> "$GITHUB_OUTPUT"
 
@@ -362,7 +363,9 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ steps.image-meta.outputs.image_name }}:${{ needs.release.outputs.version }}
             ${{ env.REGISTRY }}/${{ steps.image-meta.outputs.image_name }}:latest
-          build-args: APP_VERSION=v${{ needs.release.outputs.version }}
+          build-args: |
+            APP_VERSION=v${{ needs.release.outputs.version }}
+            SOURCE_REVISION=${{ steps.image-meta.outputs.source_sha }}
           labels: |
             org.opencontainers.image.created=${{ steps.image-meta.outputs.created }}
           cache-from: |

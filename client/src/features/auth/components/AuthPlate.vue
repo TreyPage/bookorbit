@@ -22,13 +22,14 @@ const { endpaper } = useEndpaper()
     >
       <div class="auth-frame relative px-5 pt-6 pb-5 sm:px-10 sm:pt-[2.125rem] sm:pb-[1.875rem]">
         <header class="mb-[1.625rem] text-center">
+          <img src="/tomeward-icon.svg" alt="" class="mx-auto mb-3 size-12 rounded-lg" />
           <p class="auth-ex flex items-center justify-center gap-3.5 font-serif text-xs font-semibold uppercase text-primary">
             <span>{{ t('auth.plate.exLibris') }}</span>
           </p>
           <p
             class="mt-3.5 font-serif text-[2.125rem] leading-10 font-medium italic tracking-[-0.01em] text-foreground sm:text-[2.5rem] sm:leading-[2.875rem]"
           >
-            Book<span class="text-primary"> Orbit</span>
+            Tome<span class="text-primary">ward</span>
           </p>
           <p class="mt-3.5 mb-3 flex items-center justify-center gap-2" aria-hidden="true">
             <span class="h-px w-[3.375rem] bg-(--plate-rule)" />

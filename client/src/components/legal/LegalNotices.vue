@@ -8,8 +8,12 @@ const { t } = useI18n()
 const { open, closeLegalNotices, handleOpenChange } = useLegalNotices()
 
 const PROJECT_URL = 'https://github.com/bookorbit/bookorbit'
-const LICENSE_URL = `${PROJECT_URL}/blob/main/LICENSE`
-const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
+const FORK_URL = 'https://github.com/TreyPage/bookorbit'
+const revision = import.meta.env.VITE_SOURCE_REVISION
+const exactRevision = typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision) ? revision : undefined
+const SOURCE_URL = `${FORK_URL}/tree/${exactRevision ?? 'main'}`
+const LICENSE_URL = `${FORK_URL}/blob/${exactRevision ?? 'main'}/LICENSE`
+const ADDITIONAL_TERMS_URL = `${FORK_URL}/blob/${exactRevision ?? 'main'}/ADDITIONAL_TERMS.md`
 </script>
 
 <template>
@@ -40,6 +44,10 @@ const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
         </div>
 
         <div class="mt-6 space-y-4 text-sm">
+          <div class="rounded-md border border-border p-3 text-foreground">
+            <p class="font-semibold">This is a modified version of BookOrbit and is not an official BookOrbit release.</p>
+            <p>Modification date: December 6, 2026.</p>
+          </div>
           <a
             :href="PROJECT_URL"
             target="_blank"
@@ -52,15 +60,17 @@ const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
 
           <div class="space-y-1 text-foreground">
             <p>{{ t('components.legalNotices.originalDevelopment') }}</p>
+            <p>Original project: <a :href="PROJECT_URL" class="underline" target="_blank" rel="noopener noreferrer">{{ PROJECT_URL }}</a></p>
             <p>{{ t('components.legalNotices.copyright') }}</p>
             <p>{{ t('components.legalNotices.contributors') }}</p>
           </div>
 
           <p class="text-foreground">{{ t('components.legalNotices.licenseSummary') }}</p>
 
+          <p v-if="!exactRevision" class="text-muted-foreground">Development build: exact source revision is not embedded.</p>
           <div class="grid gap-2 sm:grid-cols-3">
             <a
-              :href="PROJECT_URL"
+              :href="SOURCE_URL"
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center justify-center gap-1.5 rounded-md border border-border px-3 py-2 font-medium text-foreground outline-hidden hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
