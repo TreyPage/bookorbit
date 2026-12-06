@@ -26,7 +26,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['tomeward-icon.svg'],
+      includeAssets: ['tomeward-icon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Tomeward',
         short_name: 'Tomeward',
@@ -36,25 +36,30 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         scope: '/',
-        icons: [{ src: 'tomeward-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'tomeward-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
         shortcuts: [
           {
             name: 'Dashboard',
             short_name: 'Dashboard',
             url: '/dashboard',
-            icons: [{ src: 'tomeward-icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
           {
             name: 'Libraries',
             short_name: 'Libraries',
             url: '/libraries',
-            icons: [{ src: 'tomeward-icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
           {
             name: 'Settings',
             short_name: 'Settings',
             url: '/settings',
-            icons: [{ src: 'tomeward-icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
         ],
       },
