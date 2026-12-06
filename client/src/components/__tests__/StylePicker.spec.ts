@@ -24,8 +24,8 @@ describe('StylePicker', () => {
     const wrapper = mount(StylePicker)
     const buttons = wrapper.findAll('button')
 
-    expect(buttons.map((button) => button.text())).toEqual(['BookOrbit', 'Nostalgia'])
-    expect(buttons.map((button) => button.attributes('aria-pressed'))).toEqual(['true', 'false'])
+    expect(buttons.map((button) => button.text())).toEqual(['BookOrbit', 'Nostalgia', 'Tomeward'])
+    expect(buttons.map((button) => button.attributes('aria-pressed'))).toEqual(['true', 'false', 'false'])
   })
 
   it('selects a style', async () => {
@@ -35,5 +35,14 @@ describe('StylePicker', () => {
 
     expect(themeStore.setStyle).toHaveBeenCalledWith('nostalgia')
     expect(wrapper.findAll('button')[1]!.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('selects Tomeward while retaining the other styles', async () => {
+    const wrapper = mount(StylePicker)
+
+    await wrapper.findAll('button')[2]!.trigger('click')
+
+    expect(themeStore.setStyle).toHaveBeenCalledWith('tomeward')
+    expect(wrapper.findAll('button').map((button) => button.attributes('aria-pressed'))).toEqual(['false', 'false', 'true'])
   })
 })
