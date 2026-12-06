@@ -117,6 +117,10 @@
           "nostalgia": {
             "label": "Nostalgia",
             "description": "Neutral grounds, system type, flat panels and a top glow."
+          },
+          "tomeward": {
+            "label": "Tomeward",
+            "description": "Warm paper, forest green and gold, with solid panels."
           }
         },
         "colorScheme": {

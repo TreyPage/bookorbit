@@ -21,11 +21,13 @@ describe('theme styles', () => {
   it('only gives Nostalgia the surface palette control', () => {
     expect(getThemeStyle('bookorbit').controls.surfacePalette).toBe(false)
     expect(getThemeStyle('nostalgia').controls.surfacePalette).toBe(true)
+    expect(getThemeStyle('tomeward').controls.surfacePalette).toBe(false)
   })
 
   it('pins no pattern, solid panels and no lift for Nostalgia, and hides those controls', () => {
     expect(getThemeStyle('nostalgia').pinned).toEqual({ background: 'none', brightness: 0, surfaceOpacity: 100 })
     expect(getAppearanceControls('nostalgia')).toEqual({ surfacePalette: true, background: false, surfaceOpacity: false, brightness: false })
+    expect(getAppearanceControls('tomeward')).toEqual({ surfacePalette: false, background: false, surfaceOpacity: false, brightness: false })
     expect(getAppearanceControls('bookorbit')).toEqual({ surfacePalette: false, background: true, surfaceOpacity: true, brightness: true })
   })
 })

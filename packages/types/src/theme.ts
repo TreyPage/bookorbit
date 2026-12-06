@@ -112,9 +112,9 @@ export const GLOW_REACH_DEFAULT = 50;
 
 /** A whole visual style: surfaces, type, shell material and component accents. Independent of
  *  mode, accent, radius and background, which keep their values when the style changes. */
-export const STYLE_IDS = ["bookorbit", "nostalgia"] as const;
+export const STYLE_IDS = ["bookorbit", "nostalgia", "tomeward"] as const;
 export type Style = (typeof STYLE_IDS)[number];
-export const DEFAULT_STYLE: Style = "nostalgia";
+export const DEFAULT_STYLE: Style = "tomeward";
 
 /** Neutral ground palettes. Only styles that declare a surface palette control read them. */
 export const SURFACE_PALETTE_IDS = [

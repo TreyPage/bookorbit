@@ -26,7 +26,7 @@
   var theme = readStoredValue('theme', 'system')
   var accent = readStoredValue('accent', 'green')
   var radius = readStoredValue('radius', 'default')
-  var style = readStoredValue('style', 'nostalgia')
+  var style = readStoredValue('style', 'tomeward')
   var surfacePalette = readStoredValue('surfacePalette', 'steel')
   var rawReach = localStorage.getItem('glowReach')
   var storedReach = rawReach === null ? 50 : Number(rawReach)
