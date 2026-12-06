@@ -26,6 +26,12 @@ const STYLE_DEFINITIONS: Record<Style, Omit<ThemeStyleDefinition, 'id'>> = {
     controls: { surfacePalette: false },
     pinned: {},
   },
+  tomeward: {
+    labelKey: 'settings.appearance.theme.style.tomeward.label',
+    descriptionKey: 'settings.appearance.theme.style.tomeward.description',
+    controls: { surfacePalette: false },
+    pinned: { background: 'none', brightness: 0, surfaceOpacity: 100 },
+  },
   nostalgia: {
     labelKey: 'settings.appearance.theme.style.nostalgia.label',
     descriptionKey: 'settings.appearance.theme.style.nostalgia.description',

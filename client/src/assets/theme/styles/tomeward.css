@@ -1,0 +1,72 @@
+/* Tomeward: warm paper in light mode, deep forest in dark mode.
+   Other accent choices retain their own primary colors; existing styles are untouched. */
+html[data-style='tomeward'] {
+  --background: #f7f3e9;
+  --foreground: #202d25;
+  --card: #fffcf3;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: #e5ebdd;
+  --secondary-foreground: var(--foreground);
+  --muted: #e5ebdd;
+  --muted-foreground: #536457;
+  --accent: #e5ebdd;
+  --accent-foreground: var(--foreground);
+  --border: #c4cdbf;
+  --input: #a9b6a7;
+  --surface-1: var(--card);
+  --surface-2: #f0eee3;
+  --surface-3: var(--muted);
+  --surface-4: #d7e0d2;
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-count-foreground: var(--muted-foreground);
+  --sidebar-heading-foreground: var(--muted-foreground);
+  --shell-border: var(--border);
+  --shell-backdrop: none;
+  --shell-shadow: 0 2px 8px rgb(32 45 37 / 0.08);
+  --star-highlight: #967020;
+  --scrollbar-thumb: #a9b6a7;
+  --scrollbar-thumb-hover: #65786a;
+  --dot-color: #c4cdbf;
+  --volume-unread: #c4cdbf;
+}
+
+html[data-style='tomeward'].dark {
+  --background: #141c18;
+  --foreground: #f1ebdd;
+  --card: #1c2921;
+  --secondary: #24352c;
+  --muted: #24352c;
+  --muted-foreground: #b6c4b9;
+  --accent: #24352c;
+  --border: #354b3d;
+  --input: #526a59;
+  --surface-2: #202e25;
+  --surface-4: #354b3d;
+  --star-highlight: #d8b66d;
+  --scrollbar-thumb: #526a59;
+  --scrollbar-thumb-hover: #829588;
+  --dot-color: #354b3d;
+  --volume-unread: #354b3d;
+}
+
+/* Match the mobile brand when the default green accent is selected. */
+html[data-style='tomeward'].accent-green {
+  --primary: #315a43;
+  --primary-foreground: #f7f3e9;
+  --ring: #315a43;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+}
+
+html[data-style='tomeward'].accent-green.dark {
+  --primary: #d8b66d;
+  --primary-foreground: #292313;
+  --ring: #d8b66d;
+}

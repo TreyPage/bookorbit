@@ -230,14 +230,14 @@ describe('useThemeStore', () => {
       document.documentElement.removeAttribute('data-surface')
     })
 
-    it('starts on the Nostalgia style with the green accent and steel palette', () => {
+    it('starts on the Tomeward style with the green accent and steel palette', () => {
       setActivePinia(createPinia())
       const store = useThemeStore()
 
-      expect(store.style).toBe('nostalgia')
+      expect(store.style).toBe('tomeward')
       expect(store.accent).toBe('green')
       expect(store.surfacePalette).toBe('steel')
-      expect(document.documentElement.getAttribute('data-style')).toBe('nostalgia')
+      expect(document.documentElement.getAttribute('data-style')).toBe('tomeward')
       expect(document.documentElement.getAttribute('data-surface')).toBe('steel')
     })
 
@@ -261,7 +261,7 @@ describe('useThemeStore', () => {
       setActivePinia(createPinia())
       const store = useThemeStore()
 
-      expect(store.style).toBe('nostalgia')
+      expect(store.style).toBe('tomeward')
       expect(store.surfacePalette).toBe('steel')
     })
 
@@ -298,6 +298,8 @@ describe('useThemeStore', () => {
       setActivePinia(createPinia())
       const store = useThemeStore()
 
+      expect(store.styleDefinition.controls.surfacePalette).toBe(false)
+      store.setStyle('nostalgia')
       expect(store.styleDefinition.controls.surfacePalette).toBe(true)
       store.setStyle('bookorbit')
       expect(store.styleDefinition.controls.surfacePalette).toBe(false)
