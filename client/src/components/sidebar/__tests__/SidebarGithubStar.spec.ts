@@ -36,8 +36,9 @@ describe('SidebarGithubStar', () => {
 
     await wrapper.get('button[aria-label="Star on GitHub"]').trigger('click')
 
-    expect(document.body.textContent).toContain('Enjoying BookOrbit?')
-    expect(document.body.textContent).toContain('Star BookOrbit on GitHub')
+    expect(document.body.textContent).toContain('Enjoying Tomeward?')
+    expect(document.body.textContent).toContain('Star Tomeward on GitHub')
+    expect(document.body.querySelector('a[href="https://github.com/TreyPage/bookorbit"]')).not.toBeNull()
   })
 
   it('shows the GitHub star tooltip on focus', async () => {

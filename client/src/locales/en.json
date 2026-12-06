@@ -9918,9 +9918,9 @@
       "changePassword": "Change Password",
       "signOut": "Sign out",
       "githubStar": {
-        "title": "Enjoying BookOrbit?",
-        "body": "If BookOrbit is helping with your library, please consider starring the project on GitHub. It helps more people discover the app and supports ongoing development.",
-        "cta": "Star BookOrbit on GitHub"
+        "title": "Enjoying Tomeward?",
+        "body": "If Tomeward is helping with your library, please consider starring the project on GitHub. It helps more people discover the app and supports ongoing development.",
+        "cta": "Star Tomeward on GitHub"
       },
       "surfaceOpacity": "Surface opacity",
       "surfaceOpacityValue": "{value}%",
@@ -9949,8 +9949,8 @@
       "support": "Support BookOrbit",
       "supportAria": "Support BookOrbit on Ko-fi",
       "appLinks": {
-        "ios": "Get the iOS app",
-        "android": "Android app coming soon"
+        "ios": "Original BookOrbit iOS app",
+        "android": "Get Tomeward Mobile for Android"
       },
       "sectionHeader": {
         "add": "Add",
