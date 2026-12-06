@@ -60,7 +60,9 @@ const ADDITIONAL_TERMS_URL = `${FORK_URL}/blob/${exactRevision ?? 'main'}/ADDITI
 
           <div class="space-y-1 text-foreground">
             <p>{{ t('components.legalNotices.originalDevelopment') }}</p>
-            <p>Original project: <a :href="PROJECT_URL" class="underline" target="_blank" rel="noopener noreferrer">{{ PROJECT_URL }}</a></p>
+            <p>
+              Original project: <a :href="PROJECT_URL" class="underline" target="_blank" rel="noopener noreferrer">{{ PROJECT_URL }}</a>
+            </p>
             <p>{{ t('components.legalNotices.copyright') }}</p>
             <p>{{ t('components.legalNotices.contributors') }}</p>
           </div>
