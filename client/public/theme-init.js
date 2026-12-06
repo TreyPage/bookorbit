@@ -24,7 +24,7 @@
 
   var root = document.documentElement
   var theme = readStoredValue('theme', 'system')
-  var accent = readStoredValue('accent', 'teal')
+  var accent = readStoredValue('accent', 'green')
   var radius = readStoredValue('radius', 'default')
   var style = readStoredValue('style', 'nostalgia')
   var surfacePalette = readStoredValue('surfacePalette', 'steel')

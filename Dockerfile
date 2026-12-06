@@ -6,6 +6,8 @@ RUN npm install -g pnpm@11.28.9
 # Stage 1: Build client
 FROM base AS client-builder
 WORKDIR /app
+ARG SOURCE_REVISION
+ENV VITE_SOURCE_REVISION=${SOURCE_REVISION}
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY patches/ ./patches/
@@ -94,10 +96,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 ENTRYPOINT ["/sbin/tini", "-s", "--"]
 CMD ["sh", "/app/entrypoint.sh"]
 
-LABEL org.opencontainers.image.title="BookOrbit" \
+LABEL org.opencontainers.image.title="Tomeward" \
       org.opencontainers.image.description="Self-hosted library management and reading platform for ebooks, PDFs, audiobooks, and comics" \
-      org.opencontainers.image.url="https://bookorbit.app" \
-      org.opencontainers.image.documentation="https://github.com/bookorbit/bookorbit#quick-start-docker" \
-      org.opencontainers.image.source="https://github.com/bookorbit/bookorbit" \
+      org.opencontainers.image.url="https://github.com/TreyPage/bookorbit" \
+      org.opencontainers.image.documentation="https://github.com/TreyPage/bookorbit#quick-start-docker" \
+      org.opencontainers.image.source="https://github.com/TreyPage/bookorbit" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${APP_VERSION}"

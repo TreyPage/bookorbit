@@ -1,13 +1,15 @@
-# BookOrbit
+# Tomeward
 
-![BookOrbit dashboard](docs/images/dashboard-overview.png)
+**Your library. Under your control.**
 
-**BookOrbit is a self-hosted library management and reading platform** for organizing ebooks, PDFs, comics, and audiobooks. This repository contains the web application, API server, database migrations, KOReader integration, and optional read-aloud worker.
+This is a modified version of BookOrbit and is not an official BookOrbit release. Modification date: December 6, 2026. [Powered by BookOrbit](https://github.com/bookorbit/bookorbit). Original copyright and license notices are preserved in [NOTICE](NOTICE), [LICENSE](LICENSE), and [ADDITIONAL_TERMS.md](ADDITIONAL_TERMS.md).
+
+**Tomeward is a self-hosted library management and reading platform** for organizing ebooks, PDFs, comics, and audiobooks. This repository contains the web application, API server, database migrations, KOReader integration, and optional read-aloud worker.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/TreyPage/bookorbit/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/TreyPage/bookorbit/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/TreyPage/bookorbit?style=flat-square)](LICENSE)
 
-## What BookOrbit does
+## What Tomeward does
 
 - **Library management:** organize multiple libraries, scan folders, extract and edit metadata, manage series, and write supported metadata back to files.
 - **Library maintenance:** find duplicate books and formats, review library-integrity findings, identify missing or orphaned resources, and merge or correct book/file records.
@@ -20,7 +22,7 @@
 - **Read-aloud and text-to-speech:** generate EPUB 3 Media Overlays editions with the optional worker, and configure supported TTS services.
 - **Multi-user administration:** manage users, roles, permissions, authentication, and OIDC identity providers.
 
-The repository includes the web client and server. It does **not** contain native iOS, Android, or Apple Watch application source code, nor a managed-hosting service.
+The repository includes the web client and server. It does **not** contain native iOS, Android, or Apple Watch application source code, nor a managed-hosting service. The independent Android companion is developed in [Tomeward Mobile](https://github.com/TreyPage/tomeward-mobile). Existing BookOrbit screenshots and deployment identifiers elsewhere in this README describe the inherited implementation.
 
 ## Roadmap and planned improvements
 

@@ -130,7 +130,9 @@ jobs:
           file: ./Dockerfile
           outputs: type=image,name=${{ env.REGISTRY }}/${{ needs.prepare.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
           platforms: linux/amd64
-          build-args: APP_VERSION=sha-${{ needs.prepare.outputs.source_sha_short }}
+          build-args: |
+            APP_VERSION=sha-${{ needs.prepare.outputs.source_sha_short }}
+            SOURCE_REVISION=${{ needs.prepare.outputs.source_sha }}
           labels: |
             org.opencontainers.image.created=${{ needs.prepare.outputs.created }}
           cache-from: type=gha,scope=container-image-yml-amd64
@@ -183,7 +185,9 @@ jobs:
           file: ./Dockerfile
           outputs: type=image,name=${{ env.REGISTRY }}/${{ needs.prepare.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
           platforms: linux/arm64
-          build-args: APP_VERSION=sha-${{ needs.prepare.outputs.source_sha_short }}
+          build-args: |
+            APP_VERSION=sha-${{ needs.prepare.outputs.source_sha_short }}
+            SOURCE_REVISION=${{ needs.prepare.outputs.source_sha }}
           labels: |
             org.opencontainers.image.created=${{ needs.prepare.outputs.created }}
           cache-from: type=gha,scope=container-image-yml-arm64
