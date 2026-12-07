@@ -132,7 +132,7 @@ export class RequestVerificationService implements OnModuleInit {
       return;
     }
 
-    const { verificationEnabled, verificationThreshold } = await this.settings.get();
+    const { verificationEnabled, verificationThreshold, autoRetryEnabled, autoGrabEnabled } = await this.settings.get();
     // Off means the operator has chosen to trust the grab: the import goes straight into the
     // target library without waiting on a score, and nothing is held for a human to look at
     // unless the person who sent the release asked to look at it.
@@ -166,6 +166,15 @@ export class RequestVerificationService implements OnModuleInit {
 
     const aiHold = await this.dock.verifyForRequest(fileId, joined.request.title, joined.request.authors ?? []);
     if (aiHold) {
+      if (autoRetryEnabled && autoGrabEnabled && !joined.request.automaticRetryPaused && row.autoFinalizeSuppressed) {
+        const evidence = await this.dock
+          .getRequestContentVerification(fileId, joined.request.title, joined.request.authors ?? [])
+          .catch(() => null);
+        if (evidence?.status === 'mismatch' && evidence.confidence >= 0.85) {
+          await this.fulfillment.failDownload(download, `Quarantined import: ${aiHold}`, true);
+          return;
+        }
+      }
       await this.fulfillment.holdForReview(download, joined.request, aiHold);
       return;
     }
