@@ -788,6 +788,24 @@ describe('RequestVerificationService review surface', () => {
     expect(gateway.emitChanged).toHaveBeenCalledOnce();
   });
 
+  it('preserves protected staged files and detaches the rejected attempt', async () => {
+    const { service, dock, requests, downloads } = makeService({ dockRow: { id: 100, autoFinalizeSuppressed: true } });
+
+    await service.quarantineHeldImport(7, { id: 9 } as never);
+
+    expect(requests.updateIf).toHaveBeenCalledWith(7, ['needs_review'], expect.objectContaining({ status: 'failed', bookDockFileId: null }));
+    expect(downloads.updateIf).toHaveBeenCalledWith(11, ['needs_review'], expect.objectContaining({ status: 'failed', bookDockFileId: null }));
+    expect(dock.discardFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses to detach an import that could be automatically filed', async () => {
+    const { service, dock, requests } = makeService();
+
+    await expect(service.quarantineHeldImport(7, { id: 9 } as never)).rejects.toThrow(/not protected/);
+    expect(requests.updateIf).not.toHaveBeenCalled();
+    expect(dock.discardFile).not.toHaveBeenCalled();
+  });
+
   it('does not delete the dock entry when the download is no longer held', async () => {
     const { service, dock, requests, downloads, gateway } = makeService();
     downloads.updateIf.mockResolvedValueOnce(undefined);
