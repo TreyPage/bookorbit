@@ -16,7 +16,7 @@ import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './b
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
 import { BookDockWatcherService } from './book-dock-watcher.service';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
-import { ContentVerificationService } from '../maintenance/content-verification/content-verification.service';
+import { ContentVerificationService, stagedContentFiles } from '../maintenance/content-verification/content-verification.service';
 import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -72,25 +72,27 @@ export class BookDockService {
     const title = metadata?.title?.trim();
     if (!title) throw new BadRequestException('Add or select a book title before running content verification');
 
-    const unitFiles = await this.repo.findUnitFiles(row.id);
-    const candidates = unitFiles
-      .filter((file) => file.role === 'content')
-      .map((file) => ({
-        path: file.absolutePath,
-        format: file.format ?? '',
-        label: file.fileName,
-      }));
-    if (candidates.length === 0 && row.format) {
-      candidates.push({ path: row.absolutePath, format: row.format, label: row.fileName });
-    } else if (!candidates.some((file) => file.path === row.absolutePath) && row.format) {
-      candidates.unshift({ path: row.absolutePath, format: row.format, label: row.fileName });
-    }
-
     return this.contentVerification.verifyStagedContent({
-      title,
-      authors: metadata?.authors ?? [],
-      files: candidates,
+      dockFileId: row.id, title, authors: metadata?.authors ?? [],
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
     });
+  }
+
+  async getContentVerification(id: number, userId: number, canManageAll: boolean) {
+    const row = await this.findFileForUser(id, userId, canManageAll);
+    const metadata = normalizeBookDockMetadata(row.selectedMetadata ?? row.embeddedMetadata);
+    if (!metadata?.title?.trim()) return null;
+    return this.contentVerification.getStagedResult({ dockFileId: row.id, title: metadata.title, authors: metadata.authors ?? [],
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)) });
+  }
+
+  /** Internal request fulfillment uses the request identity, not mutable downloaded tags. */
+  async verifyForRequest(id: number, title: string, authors: string[]): Promise<string | null> {
+    if (this.contentVerification.stagedPolicy() === 'metadata') return null;
+    const row = await this.repo.findById(id);
+    if (!row || row.status !== 'ready') return 'Book Dock content is not ready for verification.';
+    return this.contentVerification.checkStagedImport({ dockFileId: row.id, title, authors,
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)) });
   }
 
   async getCoverPath(id: number, userId: number, canManageAll: boolean): Promise<string> {

@@ -167,7 +167,7 @@ describe('RequestVerificationService against the configured threshold', () => {
     const dockRepo = {
       findById: vi.fn().mockResolvedValue({ id: 100, fetchedMetadata: metadata({ authors: ['F. Herbert'] }), embeddedMetadata: null }),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined) };
+    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
     const finalizeService = { finalizeManagedFile: vi.fn().mockResolvedValue({ success: true, bookId: 55 }) };
     const downloads = {
       findByBookDockFileId: vi.fn().mockResolvedValue({
@@ -397,7 +397,7 @@ describe('RequestVerificationService review surface', () => {
       ),
       findUnitFiles: vi.fn().mockResolvedValue(overrides.unitFiles ?? []),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined) };
+    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
     const finalizeService = {
       finalizeManagedFile: vi.fn().mockResolvedValue(overrides.finalizeResult ?? { success: true, bookId: 55 }),
     };

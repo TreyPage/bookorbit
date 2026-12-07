@@ -86,6 +86,7 @@ export const audioToolsConfig = registerAs('audioTools', () => ({
 }));
 
 export const contentVerificationConfig = registerAs('contentVerification', () => ({
+  importPolicy: process.env.CONTENT_VERIFICATION_IMPORT_POLICY?.trim() || 'metadata',
   aiBaseUrl: process.env.CONTENT_VERIFICATION_AI_BASE_URL?.trim().replace(/\/$/, '') || undefined,
   aiModel: process.env.CONTENT_VERIFICATION_AI_MODEL?.trim() || 'qwen3.5:4b',
   aiApiKey: process.env.CONTENT_VERIFICATION_AI_API_KEY?.trim() || undefined,
