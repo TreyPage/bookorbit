@@ -36,6 +36,7 @@ describe('ContentVerificationService', () => {
     authors: ['Frank Herbert'],
   };
   const repository = {
+    listAudioParts: vi.fn().mockResolvedValue([]),
     findFileForVerification: vi.fn(),
     findResultForFile: vi.fn(),
     listCandidates: vi.fn(),
@@ -623,17 +624,11 @@ describe('ContentVerificationService', () => {
     expect(transcription.transcribe).toHaveBeenNthCalledWith(2, '/dock/226-52.mp3');
     expect(transcription.transcribe).toHaveBeenNthCalledWith(3, '/dock/475-104.mp3');
     expect(transcription.transcribe).toHaveBeenCalledTimes(3);
-    expect(ai.compare).toHaveBeenCalledWith(
-      expect.objectContaining({
-        expectedTitle: 'Pimsleur Portuguese (Brazilian) Level 1 Lessons 21-25',
-        expectedAuthors: [],
-        source: 'audiobook',
-        evidence: expect.arrayContaining([
-          expect.objectContaining({ label: expect.stringContaining('11-25.mp3'), text: 'Inferno, by Dan Brown.' }),
-          expect.objectContaining({ label: expect.stringContaining('475-104.mp3'), text: 'The fourth file continues the story.' }),
-        ]),
-      }),
-    );
+    expect(ai.compare).toHaveBeenCalledTimes(3);
+    expect(result.evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: expect.stringContaining('11-25.mp3'), text: 'Inferno, by Dan Brown.' }),
+      expect.objectContaining({ label: expect.stringContaining('475-104.mp3'), text: 'The fourth file continues the story.' }),
+    ]));
     expect(repository.saveResult).not.toHaveBeenCalled();
     expect(result).toMatchObject({ persisted: false, source: 'audiobook' });
   });

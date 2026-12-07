@@ -488,53 +488,69 @@ export class ContentVerificationService {
   private async verifyStagedContentUnlocked(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
     const title = input.title.trim();
     if (!title) throw new BadRequestException('Book Dock metadata must have a title before content can be verified');
-    const eligibleFiles = input.files.filter((file) => file.path && file.format);
-    const files =
-      eligibleFiles.length <= 3
-        ? eligibleFiles
-        : [eligibleFiles[0]!, eligibleFiles[Math.floor((eligibleFiles.length - 1) / 2)]!, eligibleFiles[eligibleFiles.length - 1]!];
-    if (files.length === 0) throw new BadRequestException('No supported content files were found in this Book Dock entry');
-
-    const firstExtension = extname(files[0]!.path).toLowerCase();
-    let source: 'ebook' | 'audiobook';
-    let evidence: Array<{ label: string; text: string }> = [];
-    const transcriptionModels: string[] = [];
-
-    if (firstExtension === '.epub') {
-      source = 'ebook';
-      const inspection = await extractEpubContentEvidence(files[0]!.path);
-      evidence = inspection.documents.map((document) => ({
-        label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
-        text: document.text,
+    const ebooks = input.files.filter((file) => extname(file.path).toLowerCase() === '.epub');
+    const audio = input.files.filter((file) => AUDIO_EXTENSIONS.has(extname(file.path).toLowerCase()));
+    const unsupported = input.files.length - ebooks.length - audio.length;
+    const results = [];
+    for (const file of ebooks) {
+      const inspection = await extractEpubContentEvidence(file.path);
+      const evidence = inspection.documents.map((document) => ({
+        label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path, text: document.text,
       }));
       if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
-    } else if (files.every((file) => AUDIO_EXTENSIONS.has(extname(file.path).toLowerCase()))) {
-      source = 'audiobook';
-      for (const file of files) {
-        const transcript = await this.transcription.transcribe(file.path);
-        transcriptionModels.push(transcript.model);
-        evidence.push({ label: `Opening audio transcript: ${file.label} (${transcript.sampleSeconds} seconds)`, text: transcript.transcript });
-      }
-    } else {
-      throw new BadRequestException('Pre-import content verification supports EPUB ebooks and common audiobook formats');
+      const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: input.authors, source: 'ebook', evidence });
+      results.push({ ...comparison, status: this.finalStatus(comparison), source: 'ebook' as const, evidence, models: [] as string[] });
     }
-
-    const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: input.authors, source, evidence });
+    if (audio.length > 0) {
+      results.push(await this.verifyAudioParts(title, input.authors, audio));
+    }
+    if (results.length === 0) throw new BadRequestException('Pre-import content verification supports EPUB ebooks and common audiobook formats');
+    const selected = results.find((r) => r.status === 'mismatch') ?? results.find((r) => r.status === 'inconclusive') ?? results[0]!;
+    const status = selected.status === 'match' && unsupported > 0 ? 'inconclusive' : selected.status;
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
     return {
-      status: comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status,
-      source,
-      expectedTitle: title,
-      expectedAuthors: input.authors,
-      detectedTitle: comparison.detectedTitle,
-      detectedAuthor: comparison.detectedAuthor,
-      confidence: comparison.confidence,
-      explanation: comparison.explanation,
-      evidence,
-      model: [...new Set(transcriptionModels)].concat(aiModel).join(' + '),
-      verifiedAt: new Date().toISOString(),
-      persisted: false,
+      status, source: selected.source, expectedTitle: title, expectedAuthors: input.authors,
+      detectedTitle: selected.detectedTitle, detectedAuthor: selected.detectedAuthor,
+      confidence: selected.confidence, explanation: unsupported > 0 && status === 'inconclusive' ? 'One or more content formats cannot be verified.' : selected.explanation,
+      evidence: results.flatMap((r) => r.evidence),
+      model: [...new Set(results.flatMap((r) => r.models))].concat(aiModel).join(' + '),
+      verifiedAt: new Date().toISOString(), persisted: false,
+      formats: results.map((r) => ({ source: r.source, status: r.status, detectedTitle: r.detectedTitle, detectedAuthor: r.detectedAuthor })),
     };
+  }
+
+  private finalStatus(comparison: { status: 'match' | 'mismatch' | 'inconclusive'; confidence: number; detectedTitle: string | null }) {
+    return comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' as const : comparison.status;
+  }
+
+  private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>) {
+    const sampled = parts.length <= 3 ? parts : [parts[0]!, parts[Math.floor((parts.length - 1) / 2)]!, parts[parts.length - 1]!];
+    const allEvidence: Array<{ label: string; text: string }> = [];
+    const models: string[] = [];
+    const comparisons = [];
+    for (const [index, part] of sampled.entries()) {
+      const evidence: Array<{ label: string; text: string }> = [];
+      const offsets = index === 0 ? [0, 30, 60, 90] : [0];
+      for (const offset of offsets) {
+        const transcript = offset === 0 ? await this.transcription.transcribe(part.path) : await this.transcription.transcribe(part.path, offset);
+        models.push(transcript.model);
+        if (transcript.transcript.trim()) evidence.push({
+          label: sampled.length === 1 && offset === 0 ? `Opening audio transcript (${transcript.sampleSeconds} seconds)` : `Audio transcript: ${part.label} (${offset}–${offset + transcript.sampleSeconds}s)`,
+          text: transcript.transcript,
+        });
+        if (evidence.length === 0) continue;
+        const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'audiobook', evidence });
+        if (this.finalStatus(comparison) !== 'inconclusive' || offset === offsets[offsets.length - 1]) {
+          comparisons.push({ ...comparison, status: this.finalStatus(comparison) });
+          break;
+        }
+      }
+      allEvidence.push(...evidence);
+    }
+    // Later parts need not repeat the title, but contradictory identities must not be hidden by a matching opening.
+    const selected = comparisons.find((r) => r.status === 'mismatch') ?? comparisons.find((r) => r.status === 'match') ?? comparisons[0] ??
+      { status: 'inconclusive' as const, detectedTitle: null, detectedAuthor: null, confidence: 0, evidence: null, explanation: 'No identifying speech was found.' };
+    return { ...selected, source: 'audiobook' as const, evidence: allEvidence, models };
   }
 
   async verifyFile(user: RequestUser, fileId: number) {
@@ -564,6 +580,7 @@ export class ContentVerificationService {
     let source: 'ebook' | 'audiobook';
     let evidence: Array<{ label: string; text: string }>;
     let transcriptionModel: string | null = null;
+    let audioComparison: Awaited<ReturnType<ContentVerificationService['verifyAudioParts']>> | null = null;
 
     if (extension === '.epub') {
       source = 'ebook';
@@ -575,14 +592,18 @@ export class ContentVerificationService {
       if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
     } else if (AUDIO_EXTENSIONS.has(extension)) {
       source = 'audiobook';
-      const transcript = await this.transcription.transcribe(file.absolutePath);
-      transcriptionModel = transcript.model;
-      evidence = [{ label: `Opening audio transcript (${transcript.sampleSeconds} seconds)`, text: transcript.transcript }];
+      const parts = await this.repository.listAudioParts(file.bookId);
+      const selected = parts.length > 1 && parts[0]?.path === file.absolutePath
+        ? parts.map((part) => ({ path: part.path, label: basename(part.path) }))
+        : [{ path: file.absolutePath, label: basename(file.absolutePath) }];
+      audioComparison = await this.verifyAudioParts(title, file.authors, selected);
+      transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
+      evidence = audioComparison.evidence;
     } else {
       throw new BadRequestException('Content verification supports EPUB ebooks and common audiobook formats');
     }
 
-    const comparison = await this.ai.compare({
+    const comparison = audioComparison ?? await this.ai.compare({
       expectedTitle: title,
       expectedAuthors: file.authors,
       source,

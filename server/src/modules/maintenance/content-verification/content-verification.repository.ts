@@ -16,6 +16,23 @@ type Db = NodePgDatabase<typeof schema>;
 export class ContentVerificationRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  async readTranscript(key: string): Promise<string | null> {
+    const result = await this.db.execute<{ transcript: string }>(sql`select transcript from content_verification_transcripts where cache_key = ${key}`);
+    return result.rows[0]?.transcript ?? null;
+  }
+
+  async cacheTranscript(key: string, transcript: string): Promise<void> {
+    await this.db.execute(sql`insert into content_verification_transcripts (cache_key, transcript)
+      values (${key}, ${transcript}) on conflict (cache_key) do nothing`);
+  }
+
+  async listAudioParts(bookId: number) {
+    return this.db.select({ path: bookFiles.absolutePath, format: bookFiles.format, sortOrder: bookFiles.sortOrder })
+      .from(bookFiles).where(and(eq(bookFiles.bookId, bookId), eq(bookFiles.role, 'content'),
+        inArray(sql<string>`lower(${bookFiles.format})`, ['m4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'])))
+      .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
+  }
+
   private staleIdentity() {
     return sql<boolean>`(
       ${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}

@@ -1,5 +1,7 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { ContentVerificationRepository } from './content-verification.repository';
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 
@@ -10,13 +12,17 @@ const FFMPEG_TIMEOUT_MS = 60_000;
 export interface OpeningAudioTranscript {
   transcript: string;
   sampleSeconds: number;
+  offsetSeconds?: number;
   model: string;
 }
 
 /** Extracts only the opening 30 seconds; ffmpeg receives the path as an argument, never via a shell. */
-export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ffmpeg'): Promise<Buffer> {
+export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ffmpeg', offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<Buffer> {
   if (!isAbsolute(absolutePath)) return Promise.reject(new Error('Audiobook path must be absolute'));
 
+  if (!Number.isFinite(offsetSeconds) || offsetSeconds < 0 || !Number.isFinite(sampleSeconds) || sampleSeconds < 1 || sampleSeconds > 60) {
+    return Promise.reject(new Error('Invalid audio sample range'));
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(
       ffmpegPath,
@@ -24,10 +30,12 @@ export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ff
         '-hide_banner',
         '-loglevel',
         'error',
+        '-ss',
+        String(offsetSeconds),
         '-i',
         absolutePath,
         '-t',
-        String(OPENING_SAMPLE_SECONDS),
+        String(sampleSeconds),
         '-vn',
         '-ac',
         '1',
@@ -86,20 +94,23 @@ export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ff
 
 @Injectable()
 export class AudiobookOpeningTranscriptionService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService, @Optional() private readonly repository?: ContentVerificationRepository) {}
 
   isConfigured(): boolean {
     return Boolean(this.config.get<string>('contentVerification.sttBaseUrl'));
   }
 
-  async transcribe(absolutePath: string): Promise<OpeningAudioTranscript> {
+  async transcribe(absolutePath: string, offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<OpeningAudioTranscript> {
     const baseUrl = this.config.get<string>('contentVerification.sttBaseUrl')?.replace(/\/$/, '');
     const model = this.config.get<string>('contentVerification.sttModel') || 'Systran/faster-whisper-small';
     const apiKey = this.config.get<string>('contentVerification.sttApiKey');
     if (!baseUrl) throw new ServiceUnavailableException('Audiobook transcription provider is not configured');
 
     const ffmpegPath = this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg';
-    const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath);
+    const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds);
+    const cacheKey = createHash('sha256').update(baseUrl).update('\0').update(model).update('\0').update(audio).digest('hex');
+    const cached = await this.repository?.readTranscript(cacheKey);
+    if (cached !== undefined && cached !== null) return { transcript: cached, sampleSeconds, offsetSeconds, model };
     const form = new FormData();
     form.set('model', model);
     form.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/mpeg' }), 'opening.mp3');
@@ -114,9 +125,11 @@ export class AudiobookOpeningTranscriptionService {
       throw new ServiceUnavailableException(`Audiobook transcription failed (HTTP ${response.status})`);
     }
     const result = (await response.json()) as { text?: unknown };
-    if (typeof result.text !== 'string' || !result.text.trim()) {
-      throw new ServiceUnavailableException('Audiobook transcription provider returned no speech');
+    if (typeof result.text !== 'string') {
+      throw new ServiceUnavailableException('Audiobook transcription provider returned an invalid transcript');
     }
-    return { transcript: result.text.trim().slice(0, 12_000), sampleSeconds: OPENING_SAMPLE_SECONDS, model };
+    const transcript = result.text.trim().slice(0, 12_000);
+    await this.repository?.cacheTranscript(cacheKey, transcript);
+    return { transcript, sampleSeconds, offsetSeconds, model };
   }
 }
