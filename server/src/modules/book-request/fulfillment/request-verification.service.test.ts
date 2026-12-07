@@ -167,7 +167,11 @@ describe('RequestVerificationService against the configured threshold', () => {
     const dockRepo = {
       findById: vi.fn().mockResolvedValue({ id: 100, fetchedMetadata: metadata({ authors: ['F. Herbert'] }), embeddedMetadata: null }),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
+    const dock = {
+      discardFile: vi.fn().mockResolvedValue(undefined),
+      verifyForRequest: vi.fn().mockResolvedValue(null),
+      getRequestContentVerification: vi.fn().mockResolvedValue(null),
+    };
     const finalizeService = { finalizeManagedFile: vi.fn().mockResolvedValue({ success: true, bookId: 55 }) };
     const downloads = {
       findByBookDockFileId: vi.fn().mockResolvedValue({
@@ -409,7 +413,11 @@ describe('RequestVerificationService review surface', () => {
       ),
       findUnitFiles: vi.fn().mockResolvedValue(overrides.unitFiles ?? []),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
+    const dock = {
+      discardFile: vi.fn().mockResolvedValue(undefined),
+      verifyForRequest: vi.fn().mockResolvedValue(null),
+      getRequestContentVerification: vi.fn().mockResolvedValue(null),
+    };
     const finalizeService = {
       finalizeManagedFile: vi.fn().mockResolvedValue(overrides.finalizeResult ?? { success: true, bookId: 55 }),
     };
@@ -467,6 +475,31 @@ describe('RequestVerificationService review surface', () => {
     expect(review.files).toEqual([{ fileName: 'dune.epub', fileSize: 1024, format: 'epub', role: 'content' }]);
     expect(review.totalSizeBytes).toBe(1024);
     expect(review.bookDockFileId).toBe(100);
+  });
+
+  it('exposes saved content evidence without verifying or discarding the import', async () => {
+    const { service, dock } = makeService();
+    const evidence = {
+      status: 'mismatch',
+      detectedTitle: 'Another book',
+      detectedAuthor: 'Another author',
+      confidence: 0.99,
+      explanation: 'Different identity',
+      evidence: [{ label: 'Opening', text: 'Another book' }],
+      verifiedAt: '2026-01-01T00:00:00Z',
+    };
+    dock.getRequestContentVerification.mockResolvedValueOnce(evidence);
+
+    expect((await service.getReview(7)).contentVerification).toEqual(evidence);
+    expect(dock.verifyForRequest).not.toHaveBeenCalled();
+    expect(dock.discardFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps manual review available when saved content evidence cannot be read', async () => {
+    const { service, dock } = makeService();
+    dock.getRequestContentVerification.mockRejectedValueOnce(new Error('File unavailable'));
+    expect((await service.getReview(7)).contentVerification).toBeNull();
+    expect(dock.discardFile).not.toHaveBeenCalled();
   });
 
   it('lists every file of a multi-file unit and totals only the sizes it knows', async () => {
