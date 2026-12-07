@@ -43,7 +43,10 @@ const headline = computed(() => {
  * "File it anyway" is an override, which is the wrong word for an import that passed and is only
  * waiting because whoever sent it asked to look first.
  */
-const fileIsOverride = computed(() => !props.review.heldOnRequest || verification.value?.passed === false || (contentVerification.value != null && contentVerification.value.status !== 'match'))
+const fileIsOverride = computed(
+  () =>
+    !props.review.heldOnRequest || verification.value?.passed === false || (contentVerification.value != null && contentVerification.value.status !== 'match'),
+)
 
 interface EditionRow {
   key: string
@@ -175,7 +178,9 @@ function handleDiscard() {
           {{ t(`bookRequests.review.contentStatus.${contentVerification.status}`) }}
           · {{ t('bookRequests.review.contentConfidence', { confidence: formatNumber(Math.round(contentVerification.confidence * 100)) }) }}
         </p>
-        <p class="mt-1 break-words text-sm">{{ contentVerification.detectedTitle ?? t('bookRequests.review.notSet') }} · {{ contentVerification.detectedAuthor ?? t('bookRequests.review.notSet') }}</p>
+        <p class="mt-1 break-words text-sm">
+          {{ contentVerification.detectedTitle ?? t('bookRequests.review.notSet') }} · {{ contentVerification.detectedAuthor ?? t('bookRequests.review.notSet') }}
+        </p>
         <p class="mt-1 break-words text-sm text-muted-foreground">{{ contentVerification.explanation }}</p>
         <details v-if="contentVerification.evidence.length" class="mt-2 text-sm">
           <summary class="cursor-pointer">{{ t('bookRequests.review.contentEvidence') }}</summary>
