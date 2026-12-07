@@ -854,16 +854,18 @@ export class ContentVerificationService {
           explanation: 'File structural integrity check failed.',
         }
       : (audioComparison ??
-      (await this.ai.compare({
-        expectedTitle: title,
-        expectedAuthors: file.authors,
-        source,
-        evidence,
-        force,
-      })));
+        (await this.ai.compare({
+          expectedTitle: title,
+          expectedAuthors: file.authors,
+          source,
+          evidence,
+          force,
+        })));
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
-    const status = integrityFailure ? 'mismatch' : comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
-    const model = integrityFailure ? 'structural-integrity' : transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
+    const identityStatus = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
+    const status = integrityFailure ? 'mismatch' : identityStatus;
+    const identityModel = transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
+    const model = integrityFailure ? 'structural-integrity' : identityModel;
     const result = await this.repository.saveResult({
       bookFileId: file.fileId,
       fileHash: file.fileHash,
