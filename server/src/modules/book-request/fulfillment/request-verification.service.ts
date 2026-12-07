@@ -167,9 +167,7 @@ export class RequestVerificationService implements OnModuleInit {
     const aiHold = await this.dock.verifyForRequest(fileId, joined.request.title, joined.request.authors ?? []);
     if (aiHold) {
       if (autoRetryEnabled && autoGrabEnabled && !joined.request.automaticRetryPaused && row.autoFinalizeSuppressed) {
-        const evidence = await this.dock
-          .getRequestContentVerification(fileId, joined.request.title, joined.request.authors ?? [])
-          .catch(() => null);
+        const evidence = await this.dock.getRequestContentVerification(fileId, joined.request.title, joined.request.authors ?? []).catch(() => null);
         if (evidence?.status === 'mismatch' && evidence.confidence >= 0.85) {
           await this.fulfillment.failDownload(download, `Quarantined import: ${aiHold}`, true);
           return;
