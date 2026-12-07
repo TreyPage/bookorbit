@@ -371,6 +371,7 @@ export function useBookRequestActions(canManage: () => boolean) {
     forceFile: (id: number) => run(id, `${basePath()}/${id}/force-file`),
     /** The other answer to a held import: the release was the wrong book, so throw it away. */
     discardImport: (id: number) => run(id, `${basePath()}/${id}/discard-import`),
+    quarantineAndReplace: (id: number) => run(id, `${basePath()}/${id}/quarantine-and-replace`),
     discardAndReplace: (id: number) => run(id, `${basePath()}/${id}/discard-and-replace`),
     removeDownload: (id: number, downloadId: number, body: RemoveBookRequestDownloadPayload) =>
       run(id, `/api/v1/admin/book-requests/${id}/downloads/${downloadId}/remove`, body),

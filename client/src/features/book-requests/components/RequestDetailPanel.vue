@@ -167,11 +167,12 @@ const approveLabel = computed(() => {
 const joinsBookId = computed(() => (request.value && request.value.status !== 'available' ? request.value.targetBookId : null))
 const showFooter = computed(() => canDecide.value || (canGrab.value && !showTransferRetry.value))
 
-const confirming = ref<'cancel' | 'cancelDownload' | 'delete' | 'leave' | 'discardImport' | 'discardAndReplace' | null>(null)
+const confirming = ref<'cancel' | 'cancelDownload' | 'delete' | 'leave' | 'discardImport' | 'discardAndReplace' | 'quarantineAndReplace' | null>(null)
 
 const CONFIRM_COPY = {
   delete: { title: 'bookRequests.confirm.deleteTitle', label: 'bookRequests.actions.delete' },
   leave: { title: 'bookRequests.confirm.leaveTitle', label: 'bookRequests.actions.leave' },
+  quarantineAndReplace: { title: 'bookRequests.confirm.quarantineAndReplaceTitle', label: 'bookRequests.review.quarantineAndReplace' },
   discardAndReplace: { title: 'bookRequests.confirm.discardAndReplaceTitle', label: 'bookRequests.review.discardAndReplace' },
   discardImport: { title: 'bookRequests.confirm.discardImportTitle', label: 'bookRequests.review.discard' },
   cancelDownload: { title: 'bookRequests.confirm.cancelDownloadTitle', label: 'bookRequests.actions.cancelDownload' },
@@ -183,6 +184,7 @@ const confirmTitle = computed(() => t(CONFIRM_COPY[confirming.value ?? 'cancel']
 const confirmDescription = computed(() => {
   if (confirming.value === 'delete') return t('bookRequests.confirm.deleteDescription')
   if (confirming.value === 'leave') return t('bookRequests.confirm.leaveDescription')
+  if (confirming.value === 'quarantineAndReplace') return t('bookRequests.confirm.quarantineAndReplaceDescription')
   if (confirming.value === 'discardAndReplace') return t('bookRequests.confirm.discardAndReplaceDescription')
   if (confirming.value === 'discardImport') return t('bookRequests.confirm.discardImportDescription')
   if (confirming.value === 'cancelDownload') return t('bookRequests.confirm.cancelDownloadDescription')
@@ -549,6 +551,7 @@ async function handleConfirm() {
   else if (pending === 'cancelDownload') await cancelDownload()
   else if (pending === 'leave') await leaveRequest()
   else if (pending === 'discardImport') await discardImport()
+  else if (pending === 'quarantineAndReplace') await quarantineAndReplace()
   else if (pending === 'discardAndReplace') await discardAndReplace()
   confirming.value = null
 }
@@ -574,6 +577,14 @@ async function discardImport() {
   if (!applyUpdate(outcome, 'bookRequests.errors.discardImportFailed')) return
   resetReview()
   toast.success(t('bookRequests.toasts.importDiscarded'))
+}
+
+async function quarantineAndReplace() {
+  if (!request.value || !canManageFn()) return
+  const outcome = await actions.quarantineAndReplace(request.value.id)
+  if (!applyUpdate(outcome, 'bookRequests.errors.quarantineFailed')) return
+  resetReview()
+  toast.success(t('bookRequests.toasts.replacementRequested'))
 }
 
 async function discardAndReplace() {
@@ -843,6 +854,7 @@ function dockFileMeta(file: BookDockFile): string {
             @file="handleFileAnyway"
             :can-replace="canManageFn()"
             @discard="handleDiscardImport"
+            @quarantine="confirming = 'quarantineAndReplace'"
             @replace="confirming = 'discardAndReplace'"
           />
 

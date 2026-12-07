@@ -90,6 +90,18 @@ describe('RequestReviewPanel', () => {
     expect(wrapper.emitted('discard')).toBeUndefined()
   })
 
+  it('emits a separate non-destructive quarantine action', async () => {
+    const wrapper = render()
+    expect(wrapper.text()).not.toContain('Quarantine and replace')
+    await wrapper.setProps({ canReplace: true })
+    const button = wrapper.findAll('button').find((item) => item.text() === 'Quarantine and replace')
+    expect(button).toBeDefined()
+    await button?.trigger('click')
+    expect(wrapper.emitted('quarantine')).toHaveLength(1)
+    expect(wrapper.emitted('discard')).toBeUndefined()
+    expect(wrapper.emitted('replace')).toBeUndefined()
+  })
+
   it('lists what landed with its size', () => {
     const text = render().text()
 
