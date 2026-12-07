@@ -17,7 +17,8 @@ const { hasPermission } = usePermissions()
 const canEdit = computed(() => hasPermission('library_edit_metadata'))
 const canControl = computed(() => hasPermission('manage_libraries'))
 const canMonitor = computed(() => canControl.value || hasPermission('manage_app_settings'))
-const canReview = computed(() => canEdit.value || hasPermission('library_download'))
+const canReview = computed(() => hasPermission('library_download'))
+const canCorrect = computed(() => canEdit.value && hasPermission('library_delete_books'))
 const queue = ref<VerificationQueue | null>(null)
 const providers = ref<{ ai: ProviderHealth; transcription: ProviderHealth } | null>(null)
 const schedule = ref<VerificationSchedule | null>(null)
@@ -45,6 +46,7 @@ const discover = ref(false)
 const chapterBusy = ref(false)
 const chapterError = ref('')
 const chapterResults = ref<ChapterCandidate[] | null>(null)
+const chapterResultBookId = ref<number | null>(null)
 let chapterAbort: AbortController | undefined
 
 async function pollQueue() {
@@ -154,7 +156,10 @@ async function assist() {
   chapterError.value = ''
   try {
     const result = await previewChapters(id, offsets, discover.value, controller.signal)
-    if (!controller.signal.aborted) chapterResults.value = result.candidates
+    if (!controller.signal.aborted) {
+      chapterResults.value = result.candidates
+      chapterResultBookId.value = id
+    }
   } catch {
     if (!controller.signal.aborted) chapterError.value = t('tools.ai.error')
   } finally {
@@ -191,7 +196,7 @@ onUnmounted(stop)
       <p v-if="queueError" role="alert" class="text-sm text-destructive">{{ t('tools.ai.error') }}</p>
       <template v-if="queue">
         <p>{{ queue.paused ? t('tools.ai.paused') : t('tools.ai.verificationState', { status: queue.status }) }}</p>
-        <p class="text-sm">{{ t('tools.ai.counts', queue) }}</p>
+        <p class="text-sm">{{ t('tools.ai.counts', { processed: queue.processed, queued: queue.queued, processing: queue.processing, pending: queue.pending }) }}</p>
         <progress class="w-full" :max="Math.max(1, queue.total)" :value="queue.processed" />
         <p v-if="queue.lastError" class="text-sm text-destructive">{{ queue.lastError }}</p>
         <div v-if="canControl" class="flex flex-wrap gap-2">
@@ -210,7 +215,7 @@ onUnmounted(stop)
       <p v-if="schedule" class="text-sm">{{ schedule.enabled ? t('tools.ai.schedule', { start: schedule.startTime, end: schedule.endTime, batch: schedule.batchSize }) : t('tools.ai.scheduleOff') }}</p>
     </section>
     <Button v-if="canReview" variant="outline" @click="showReview = !showReview">{{ t('tools.ai.review') }}</Button>
-    <ContentVerificationPanel v-if="canReview && showReview" />
+    <ContentVerificationPanel v-if="canReview && showReview" :can-edit="canEdit" :can-correct="canCorrect" :can-start="false" :can-monitor="false" />
     <section v-if="canEdit" class="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 class="font-semibold">{{ t('tools.ai.metadata') }}</h2>
       <div class="flex flex-wrap items-center gap-2">
@@ -275,7 +280,7 @@ onUnmounted(stop)
         <p>{{ t('tools.ai.sample', { start: candidate.sampleStartMs / 1000, end: candidate.sampleEndMs / 1000 }) }}</p>
         <p>{{ candidate.evidence }}</p>
       </article>
-      <RouterLink v-if="chapterResults && bookId" :to="{ name: 'book-detail', params: { bookId }, query: { tab: 'chapters' } }" class="text-sm underline">{{ t('tools.ai.openBook') }}</RouterLink>
+      <RouterLink v-if="chapterResults && chapterResultBookId" :to="{ name: 'book-detail', params: { bookId: chapterResultBookId }, query: { tab: 'chapters' } }" class="text-sm underline">{{ t('tools.ai.openBook') }}</RouterLink>
     </section>
   </div>
 </template>
