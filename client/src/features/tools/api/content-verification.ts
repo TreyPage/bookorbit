@@ -201,3 +201,13 @@ export async function startContentVerificationBatch(): Promise<ContentVerificati
   if (!response.ok) throw new Error('content_verification_start_failed')
   return response.json() as Promise<ContentVerificationJobStatus>
 }
+
+export interface VerificationHistoryRecord {
+  recordedAt: string
+  snapshot: { status?: string; explanation?: string }
+}
+export async function getVerificationHistory(fileId: number): Promise<VerificationHistoryRecord[]> {
+  const response = await api(`/api/v1/maintenance/content-verification/${fileId}/history`)
+  if (!response.ok) throw new Error('content_verification_history_failed')
+  return response.json()
+}

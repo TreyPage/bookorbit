@@ -8,6 +8,8 @@ import {
   executeContentVerificationCorrection,
   getContentVerificationJobStatus,
   getContentVerificationPage,
+  getVerificationHistory,
+  type VerificationHistoryRecord,
   previewContentVerificationCorrection,
   reviewBookFileContent,
   searchContentVerificationCorrectionTargets,
@@ -23,6 +25,27 @@ import {
 } from '@/features/tools/api/content-verification'
 
 const { t } = useI18n()
+const props = withDefaults(defineProps<{ canEdit?: boolean; canCorrect?: boolean; canStart?: boolean; canMonitor?: boolean }>(), {
+  canEdit: true,
+  canCorrect: true,
+  canStart: true,
+  canMonitor: true,
+})
+const historyFileId = ref<number | null>(null)
+const history = ref<VerificationHistoryRecord[]>([])
+const historyBusy = ref(false)
+async function openHistory(fileId: number) {
+  historyBusy.value = true
+  historyFileId.value = fileId
+  history.value = []
+  try {
+    history.value = await getVerificationHistory(fileId)
+  } catch {
+    error.value = true
+  } finally {
+    historyBusy.value = false
+  }
+}
 const items = ref<ContentVerificationEntry[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -56,6 +79,7 @@ let correctionSearchGeneration = 0
 let statusRefresh: ReturnType<typeof setInterval> | undefined
 
 async function loadJobStatus(): Promise<void> {
+  if (!props.canMonitor) return
   try {
     jobStatus.value = await getContentVerificationJobStatus()
   } catch {
@@ -339,6 +363,7 @@ onUnmounted(() => {
           <option value="all">{{ t('tools.libraryIntegrity.contentVerification.review.filters.all') }}</option>
         </select>
         <Button
+          v-if="canStart"
           size="sm"
           variant="outline"
           :disabled="startingBatch || jobStatus?.status === 'running' || jobStatus?.status === 'waiting_for_provider'"
@@ -426,6 +451,14 @@ onUnmounted(() => {
           <p v-if="item.reviewNote" class="text-xs text-muted-foreground">
             {{ t('tools.libraryIntegrity.contentVerification.review.note') }}: {{ item.reviewNote }}
           </p>
+          <Button size="sm" variant="outline" :disabled="historyBusy" @click="openHistory(item.fileId)">{{ t('tools.ai.history') }}</Button>
+          <div v-if="historyFileId === item.fileId" class="space-y-1 text-xs">
+            <p v-if="historyBusy">{{ t('tools.ai.loading') }}</p>
+            <p v-else-if="!history.length">{{ t('tools.ai.empty') }}</p>
+            <p v-for="(record, index) in history" :key="index">
+              {{ record.recordedAt }} · {{ record.snapshot.status }} · {{ record.snapshot.explanation }}
+            </p>
+          </div>
           <details v-if="item.evidence?.length" class="pt-1 text-xs">
             <summary class="cursor-pointer text-muted-foreground">
               {{ t('tools.libraryIntegrity.contentVerification.review.showEvidence') }}
@@ -435,7 +468,7 @@ onUnmounted(() => {
               <p class="whitespace-pre-wrap break-words text-muted-foreground">{{ evidence.text }}</p>
             </div>
           </details>
-          <div v-if="item.status === 'mismatch' || item.status === 'inconclusive' || item.status === 'error'" class="mt-2 space-y-2">
+          <div v-if="canEdit && (item.status === 'mismatch' || item.status === 'inconclusive' || item.status === 'error')" class="mt-2 space-y-2">
             <textarea
               v-model="reviewNotes[item.fileId]"
               :placeholder="t('tools.libraryIntegrity.contentVerification.review.notePlaceholder')"
@@ -459,7 +492,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="item.reviewStatus === 'confirmed_mismatch' && !item.stale" class="mt-2">
+          <div v-if="canCorrect && item.reviewStatus === 'confirmed_mismatch' && !item.stale" class="mt-2">
             <Button
               size="sm"
               variant="outline"
@@ -601,7 +634,7 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-        <Button size="sm" variant="outline" :disabled="verifyingFileId !== null || executingCorrection" @click="verify(item)">
+        <Button v-if="canEdit" size="sm" variant="outline" :disabled="verifyingFileId !== null || executingCorrection" @click="verify(item)">
           {{
             verifyingFileId === item.fileId
               ? t('tools.libraryIntegrity.contentVerification.verifying')

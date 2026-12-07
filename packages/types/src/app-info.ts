@@ -54,6 +54,8 @@ export const SERVER_FEATURES = [
   "tomeward-verification-controls",
   "tomeward-chapter-health",
   "tomeward-library-integrity",
+  "tomeward-metadata-health",
+  "tomeward-chapter-assist",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
