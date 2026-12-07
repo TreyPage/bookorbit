@@ -92,6 +92,18 @@ export class BookDockService {
     });
   }
 
+  /** Read only: request review must not trigger inference or mutate staged files. */
+  async getRequestContentVerification(id: number, title: string, authors: string[]) {
+    const row = await this.repo.findById(id);
+    if (!row || row.status !== 'ready') return null;
+    return this.contentVerification.getStagedResult({
+      dockFileId: row.id,
+      title,
+      authors,
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
+    });
+  }
+
   /** Internal request fulfillment uses the request identity, not mutable downloaded tags. */
   async verifyForRequest(id: number, title: string, authors: string[]): Promise<string | null> {
     if (this.contentVerification.stagedPolicy() === 'metadata') return null;
