@@ -73,6 +73,16 @@ export interface BookRequestReview {
   bookDockFileId: number | null;
   /** Null when the hold was not a scoring decision: no destination folder, or the dock refused it. */
   verification: BookRequestVerification | null;
+  /** Saved content identity evidence for the request snapshot; null if unavailable or stale. */
+  contentVerification?: {
+    status: "match" | "mismatch" | "inconclusive";
+    detectedTitle: string | null;
+    detectedAuthor: string | null;
+    confidence: number;
+    explanation: string;
+    evidence: Array<{ label: string; text: string }>;
+    verifiedAt: string;
+  } | null;
   /** Every file the entry is made of, in unit order. A loose single file is one row. Empty once the dock entry is gone. */
   files: BookRequestReviewFile[];
   totalSizeBytes: number | null;
