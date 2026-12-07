@@ -581,8 +581,8 @@ export class ContentVerificationService {
 
   /**
    * Verify a staged Book Dock unit without importing it or persisting a library verification row.
-   * For multipart audiobooks, sample up to three evenly distributed content parts (first,
-   * middle, and last) without transcribing every chapter in a large unit.
+   * For multipart audiobooks, initially sample three evenly distributed content parts (first,
+   * middle, and last), expanding to five when identity remains inconclusive.
    */
   stagedPolicy(): StagedVerificationPolicy {
     const value = this.config.get<string>('contentVerification.importPolicy');
@@ -694,7 +694,10 @@ export class ContentVerificationService {
   }
 
   private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>, force = false) {
-    const sampled = parts.length <= 3 ? parts : [parts[0]!, parts[Math.floor((parts.length - 1) / 2)]!, parts[parts.length - 1]!];
+    const initialIndices = [...new Set([0, Math.floor((parts.length - 1) / 2), parts.length - 1])].filter((index) => index >= 0);
+    const sampled = initialIndices.map((index) => parts[index]!);
+    const additionalIndices = [...new Set([Math.floor((parts.length - 1) / 4), Math.floor(((parts.length - 1) * 3) / 4)])];
+    const additional = additionalIndices.filter((index) => index >= 0 && !initialIndices.includes(index)).map((index) => parts[index]!);
     const allEvidence: Array<{ label: string; text: string }> = [];
     const models: string[] = [];
     const comparisons: ContentVerificationComparison[] = [];
@@ -726,6 +729,9 @@ export class ContentVerificationService {
         }
       }
       allEvidence.push(...evidence);
+      if (index === initialIndices.length - 1 && !comparisons.some((result) => result.status === 'match' || result.status === 'mismatch')) {
+        sampled.push(...additional);
+      }
     }
     // Later parts need not repeat the title, but contradictory identities must not be hidden by a matching opening.
     const selected = comparisons.find((r) => r.status === 'mismatch') ??
