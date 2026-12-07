@@ -1239,7 +1239,6 @@ describe('ChapterEditorService.bulkLookup', () => {
   });
 });
 
-
 describe('ChapterEditorService.assist', () => {
   it('maps global time to the correct audio file and never saves the suggested chapter', async () => {
     const { service, verification, audiobookChapters } = makeService({ enableAssist: true, lockedFields: ['chapters'] });

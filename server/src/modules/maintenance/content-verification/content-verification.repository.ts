@@ -11,7 +11,8 @@ import { authors, bookAuthors, bookContentVerifications, bookFiles, bookMetadata
 import { selectPrimaryFileKeepingCurrent } from '../../../common/utils/primary-file-selection.utils';
 
 type Db = NodePgDatabase<typeof schema>;
-export type MetadataHealthIssue = 'missingTitle' | 'missingAuthor' | 'missingDescription' | 'missingSeriesPosition' | 'identityConflict' | 'staleVerification';
+export type MetadataHealthIssue =
+  'missingTitle' | 'missingAuthor' | 'missingDescription' | 'missingSeriesPosition' | 'identityConflict' | 'staleVerification';
 
 @Injectable()
 export class ContentVerificationRepository {
@@ -145,32 +146,55 @@ export class ContentVerificationRepository {
       ...(filters ? buildContentFilterClauses(filters, this.db) : []),
       issue === 'all' ? or(...Object.values(flags)) : flags[issue],
     );
-    const [total] = await this.db.select({ total: count() }).from(books)
-      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id)).where(where);
-    const items = await this.db.select({
-      bookId: books.id, libraryId: books.libraryId, title: bookMetadata.title,
-      authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
+    const [total] = await this.db.select({ total: count() }).from(books).leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id)).where(where);
+    const items = await this.db
+      .select({
+        bookId: books.id,
+        libraryId: books.libraryId,
+        title: bookMetadata.title,
+        authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
         from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = ${books.id}), ARRAY[]::text[])`,
-      lockedFields: bookMetadata.lockedFields,
-      ...flags,
-    }).from(books).leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(where).orderBy(asc(books.id)).offset(offset).limit(limit);
+        lockedFields: bookMetadata.lockedFields,
+        ...flags,
+      })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(where)
+      .orderBy(asc(books.id))
+      .offset(offset)
+      .limit(limit);
     return { items, total: total?.total ?? 0 };
   }
 
   async listBookIdentityEvidence(bookId: number, libraryIds: number[], filters?: ContentFilterRules) {
     if (!libraryIds.length) return [];
-    return this.db.select({
-      fileId: bookFiles.id, format: bookFiles.format, source: bookContentVerifications.source,
-      status: bookContentVerifications.status, detectedTitle: bookContentVerifications.detectedTitle,
-      detectedAuthor: bookContentVerifications.detectedAuthor, confidence: bookContentVerifications.confidence,
-      reviewStatus: bookContentVerifications.reviewStatus, stale: this.staleIdentity(),
-    }).from(bookFiles).innerJoin(books, eq(books.id, bookFiles.bookId))
+    return this.db
+      .select({
+        fileId: bookFiles.id,
+        format: bookFiles.format,
+        source: bookContentVerifications.source,
+        status: bookContentVerifications.status,
+        detectedTitle: bookContentVerifications.detectedTitle,
+        detectedAuthor: bookContentVerifications.detectedAuthor,
+        confidence: bookContentVerifications.confidence,
+        reviewStatus: bookContentVerifications.reviewStatus,
+        stale: this.staleIdentity(),
+      })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .innerJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
-      .where(and(eq(books.id, bookId), inArray(books.libraryId, libraryIds), eq(books.status, 'present'),
-        eq(bookFiles.role, 'content'), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
-      .orderBy(asc(bookFiles.id)).limit(100);
+      .where(
+        and(
+          eq(books.id, bookId),
+          inArray(books.libraryId, libraryIds),
+          eq(books.status, 'present'),
+          eq(bookFiles.role, 'content'),
+          ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+        ),
+      )
+      .orderBy(asc(bookFiles.id))
+      .limit(100);
   }
 
   async findIdentityMatches(bookId: number, title: string, author: string, libraryIds: number[], filters?: ContentFilterRules) {
@@ -181,16 +205,30 @@ export class ContentVerificationRepository {
     const authorMatch = sql<boolean>`exists (select 1 from book_authors ba join authors a on a.id = ba.author_id
       where ba.book_id = ${books.id} and similarity(lower(public.bookorbit_unaccent(a.name)),
       lower(public.bookorbit_unaccent(${author}))) >= 0.7)`;
-    return this.db.select({
-      bookId: books.id, title: bookMetadata.title, similarity: titleScore,
-      authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
+    return this.db
+      .select({
+        bookId: books.id,
+        title: bookMetadata.title,
+        similarity: titleScore,
+        authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
         from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = ${books.id}), ARRAY[]::text[])`,
-      formats: sql<string[]>`coalesce((select array_agg(distinct f.format::text)
+        formats: sql<string[]>`coalesce((select array_agg(distinct f.format::text)
         from book_files f where f.book_id = ${books.id} and f.role = 'content' and f.format is not null), ARRAY[]::text[])`,
-    }).from(books).innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(and(inArray(books.libraryId, libraryIds), eq(books.status, 'present'), ne(books.id, bookId),
-        ...(filters ? buildContentFilterClauses(filters, this.db) : []), authorMatch, sql`${titleScore} >= 0.65`))
-      .orderBy(sql`${titleScore} desc`, asc(books.id)).limit(20);
+      })
+      .from(books)
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(
+        and(
+          inArray(books.libraryId, libraryIds),
+          eq(books.status, 'present'),
+          ne(books.id, bookId),
+          ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+          authorMatch,
+          sql`${titleScore} >= 0.65`,
+        ),
+      )
+      .orderBy(sql`${titleScore} desc`, asc(books.id))
+      .limit(20);
   }
 
   async listCandidates(

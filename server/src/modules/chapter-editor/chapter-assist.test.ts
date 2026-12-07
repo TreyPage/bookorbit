@@ -21,12 +21,29 @@ describe('chapter assistance', () => {
   });
 
   it('ranks the closest pause for boundary checking', () => {
-    expect(selectChapterSamples(10000, [{ startMs: 2000, endMs: 4000 }, { startMs: 9000, endMs: 10100 }], false)).toEqual([9850]);
+    expect(
+      selectChapterSamples(
+        10000,
+        [
+          { startMs: 2000, endMs: 4000 },
+          { startMs: 9000, endMs: 10100 },
+        ],
+        false,
+      ),
+    ).toEqual([9850]);
   });
 
   it('limits discovery to two separated long pauses', () => {
-    expect(selectChapterSamples(10000, [
-      { startMs: 1000, endMs: 3000 }, { startMs: 3500, endMs: 6500 }, { startMs: 16000, endMs: 18500 },
-    ], true)).toEqual([6250, 18250]);
+    expect(
+      selectChapterSamples(
+        10000,
+        [
+          { startMs: 1000, endMs: 3000 },
+          { startMs: 3500, endMs: 6500 },
+          { startMs: 16000, endMs: 18500 },
+        ],
+        true,
+      ),
+    ).toEqual([6250, 18250]);
   });
 });

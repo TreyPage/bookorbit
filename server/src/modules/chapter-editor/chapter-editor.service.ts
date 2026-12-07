@@ -312,7 +312,12 @@ export class ChapterEditorService {
         const sampleSeconds = Math.min(15, Math.floor((track.durationMs! - offsetMs) / 1000));
         if (sampleSeconds < 1) continue;
         try {
-          const transcript = await verification.transcribeChapterSample(context.tracks[trackIndex]!.absolutePath, offsetMs / 1000, sampleSeconds, signal);
+          const transcript = await verification.transcribeChapterSample(
+            context.tracks[trackIndex]!.absolutePath,
+            offsetMs / 1000,
+            sampleSeconds,
+            signal,
+          );
           const heading = matchSpokenChapter(transcript.transcript, ebookTitles);
           candidates.push({
             pointMs: window.pointMs,

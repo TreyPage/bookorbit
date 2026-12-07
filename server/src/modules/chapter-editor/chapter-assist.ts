@@ -11,10 +11,16 @@ export interface ChapterAssistCandidate {
   model: string;
 }
 
-const HEADING = /^(?:chapter|part|book)\s+(?:[0-9]+|[ivxlcdm]+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)(?=$|[\s.,:;!–—-])|^(?:prologue|epilogue|introduction)(?=$|[\s.,:;!–—-])/i;
+const HEADING =
+  /^(?:chapter|part|book)\s+(?:[0-9]+|[ivxlcdm]+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)(?=$|[\s.,:;!–—-])|^(?:prologue|epilogue|introduction)(?=$|[\s.,:;!–—-])/i;
 
 function normalize(value: string): string {
-  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 }
 
 /** Select nearby pause ends, not model-generated timestamps. Discovery is deliberately bounded. */

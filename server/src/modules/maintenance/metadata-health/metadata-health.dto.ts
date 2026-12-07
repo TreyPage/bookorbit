@@ -2,7 +2,15 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import type { MetadataHealthIssue } from '../content-verification/content-verification.repository';
 
-const ISSUES = ['all', 'missingTitle', 'missingAuthor', 'missingDescription', 'missingSeriesPosition', 'identityConflict', 'staleVerification'] as const;
+const ISSUES = [
+  'all',
+  'missingTitle',
+  'missingAuthor',
+  'missingDescription',
+  'missingSeriesPosition',
+  'identityConflict',
+  'staleVerification',
+] as const;
 
 export class MetadataHealthListDto {
   @IsOptional()
