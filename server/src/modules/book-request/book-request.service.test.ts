@@ -1191,6 +1191,23 @@ describe('BookRequestService.remove', () => {
   });
 });
 
+describe('BookRequestService.searchReplacement', () => {
+  it('requeues the original failed request and invokes existing release selection', async () => {
+    const { service, repo, automation, removal } = makeService();
+    await service.searchReplacement(10);
+    expect(repo.updateIf).toHaveBeenCalledWith(10, ['failed'], expect.objectContaining({ status: 'approved' }));
+    expect(automation.considerRequest).toHaveBeenCalledWith(10);
+    expect(removal.removeLatestForRequest).not.toHaveBeenCalled();
+  });
+
+  it('does not search when the request has already moved on', async () => {
+    const { service, repo, automation } = makeService();
+    repo.updateIf.mockResolvedValueOnce(undefined);
+    await service.searchReplacement(10);
+    expect(automation.considerRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('BookRequestService.approve', () => {
   const approver = user({ permissions: [Permission.BookRequestAccess, Permission.ManageBookRequests] });
 
