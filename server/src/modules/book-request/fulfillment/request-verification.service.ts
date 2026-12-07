@@ -314,6 +314,7 @@ export class RequestVerificationService implements OnModuleInit {
         requestId,
         bookDockFileId: null,
         verification: null,
+        contentVerification: null,
         files: [],
         totalSizeBytes: null,
         canFile: false,
@@ -324,9 +325,10 @@ export class RequestVerificationService implements OnModuleInit {
       };
     }
 
-    const [unitFiles, settings] = await Promise.all([
+    const [unitFiles, settings, contentVerification] = await Promise.all([
       row.unitDirectory ? this.dockRepo.findUnitFiles(row.id) : Promise.resolve([]),
       this.settings.get(),
+      this.dock.getRequestContentVerification(row.id, request.title, request.authors ?? []).catch(() => null),
     ]);
 
     // A loose single file has no unit rows, and the anchor already describes it completely.
@@ -354,6 +356,17 @@ export class RequestVerificationService implements OnModuleInit {
             passed: outcome.passed,
             reason: outcome.code,
             rows: outcome.rows,
+          }
+        : null,
+      contentVerification: contentVerification
+        ? {
+            status: contentVerification.status,
+            detectedTitle: contentVerification.detectedTitle,
+            detectedAuthor: contentVerification.detectedAuthor,
+            confidence: contentVerification.confidence,
+            explanation: contentVerification.explanation,
+            evidence: contentVerification.evidence,
+            verifiedAt: contentVerification.verifiedAt,
           }
         : null,
       files,
