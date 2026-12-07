@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'node:crypto';
-import { constants as fsConstants } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants as fsConstants, createReadStream } from 'node:fs';
 import { access, copyFile, link, mkdir, realpath, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -18,6 +18,38 @@ import { ContentVerificationRepository } from './content-verification.repository
 
 const MIN_VERIFICATION_CONFIDENCE = 0.85;
 const AUDIO_EXTENSIONS = new Set(['.m4b', '.m4a', '.mp3', '.aac', '.flac', '.ogg', '.opus', '.wav']);
+
+export type StagedVerificationPolicy = 'metadata' | 'advisory' | 'required';
+export interface StagedVerificationInput {
+  title: string;
+  authors: string[];
+  files: Array<{ path: string; format: string; label: string }>;
+  dockFileId?: number;
+}
+export interface StagedVerificationResult {
+  status: 'match' | 'mismatch' | 'inconclusive';
+  source: 'ebook' | 'audiobook';
+  expectedTitle: string;
+  expectedAuthors: string[];
+  detectedTitle: string | null;
+  detectedAuthor: string | null;
+  confidence: number;
+  explanation: string;
+  evidence: Array<{ label: string; text: string }>;
+  model: string;
+  verifiedAt: string;
+  persisted: boolean;
+  formats: Array<{ source: 'ebook' | 'audiobook'; status: 'match' | 'mismatch' | 'inconclusive'; detectedTitle: string | null; detectedAuthor: string | null }>;
+}
+
+export function stagedContentFiles(row: { absolutePath: string; format: string | null; fileName: string },
+  unitFiles: Array<{ absolutePath: string; format: string | null; fileName: string; role: string }>) {
+  const files = unitFiles.filter((file) => file.role === 'content').map((file) => ({ path: file.absolutePath, format: file.format ?? '', label: file.fileName }));
+  if (row.format && !files.some((file) => file.path === row.absolutePath)) {
+    files.unshift({ path: row.absolutePath, format: row.format, label: row.fileName });
+  }
+  return files;
+}
 
 @Injectable()
 export class ContentVerificationService {
@@ -481,11 +513,59 @@ export class ContentVerificationService {
    * For multipart audiobooks, sample up to three evenly distributed content parts (first,
    * middle, and last) without transcribing every chapter in a large unit.
    */
-  async verifyStagedContent(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
-    return this.serializeVerification(() => this.verifyStagedContentUnlocked(input));
+  stagedPolicy(): StagedVerificationPolicy {
+    const value = this.config.get<string>('contentVerification.importPolicy');
+    return value === 'advisory' || value === 'required' ? value : 'metadata';
   }
 
-  private async verifyStagedContentUnlocked(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
+  async checkStagedImport(input: StagedVerificationInput): Promise<string | null> {
+    const policy = this.stagedPolicy();
+    if (policy === 'metadata') return null;
+    try {
+      const result = await this.verifyStagedContent(input);
+      if (result.status === 'mismatch' || (policy === 'required' && result.status !== 'match')) {
+        return `AI content verification: ${result.status}. ${result.explanation}`;
+      }
+      return null;
+    } catch {
+      return policy === 'required' ? 'AI content verification could not complete; manual review is required.' : null;
+    }
+  }
+
+  async getStagedResult(input: StagedVerificationInput): Promise<StagedVerificationResult | null> {
+    if (input.dockFileId === undefined) return null;
+    return this.repository.readStagedResult<StagedVerificationResult>(input.dockFileId, await this.stagedFingerprint(input));
+  }
+
+  async verifyStagedContent(input: StagedVerificationInput): Promise<StagedVerificationResult> {
+    return this.serializeVerification(async () => {
+      if (input.dockFileId === undefined) return this.verifyStagedContentUnlocked(input);
+      const fingerprint = await this.stagedFingerprint(input);
+      const saved = await this.repository.readStagedResult<StagedVerificationResult>(input.dockFileId, fingerprint);
+      if (saved && saved.status !== 'inconclusive') return saved;
+      const result = await this.verifyStagedContentUnlocked(input);
+      if (fingerprint !== await this.stagedFingerprint(input)) throw new BadRequestException('Staged content changed during verification');
+      const persisted = { ...result, persisted: true };
+      await this.repository.saveStagedResult(input.dockFileId, fingerprint, persisted);
+      return persisted;
+    });
+  }
+
+  private async stagedFingerprint(input: StagedVerificationInput): Promise<string> {
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      'staged-v2', input.title.trim(), input.authors, this.config.get('contentVerification.aiModel'),
+      this.config.get('contentVerification.aiBaseUrl'), this.config.get('contentVerification.sttModel'),
+      this.config.get('contentVerification.sttBaseUrl'),
+    ]));
+    for (const file of input.files) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(file.path)) hash.update(chunk as Buffer);
+      fingerprint.update(JSON.stringify([file.format, hash.digest('hex')]));
+    }
+    return fingerprint.digest('hex');
+  }
+
+  private async verifyStagedContentUnlocked(input: StagedVerificationInput): Promise<StagedVerificationResult> {
     const title = input.title.trim();
     if (!title) throw new BadRequestException('Book Dock metadata must have a title before content can be verified');
     const ebooks = input.files.filter((file) => extname(file.path).toLowerCase() === '.epub');

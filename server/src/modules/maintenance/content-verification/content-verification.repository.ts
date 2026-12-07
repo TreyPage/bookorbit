@@ -16,6 +16,17 @@ type Db = NodePgDatabase<typeof schema>;
 export class ContentVerificationRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  async readStagedResult<T>(id: number, fingerprint: string): Promise<T | null> {
+    const result = await this.db.execute<{ result: T }>(sql`select result from content_verification_staged_results where dock_file_id = ${id} and fingerprint = ${fingerprint}`);
+    return result.rows[0]?.result ?? null;
+  }
+
+  async saveStagedResult(id: number, fingerprint: string, result: unknown): Promise<void> {
+    await this.db.execute(sql`insert into content_verification_staged_results (dock_file_id, fingerprint, result)
+      values (${id}, ${fingerprint}, ${JSON.stringify(result)}::jsonb)
+      on conflict (dock_file_id) do update set fingerprint = excluded.fingerprint, result = excluded.result, updated_at = now()`);
+  }
+
   async readTranscript(key: string): Promise<string | null> {
     const result = await this.db.execute<{ transcript: string }>(sql`select transcript from content_verification_transcripts where cache_key = ${key}`);
     return result.rows[0]?.transcript ?? null;
