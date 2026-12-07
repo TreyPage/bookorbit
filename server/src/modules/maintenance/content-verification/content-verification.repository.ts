@@ -148,14 +148,14 @@ export class ContentVerificationRepository {
     const [total] = await this.db.select({ total: count() }).from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id)).where(where);
     const items = await this.db.select({
-      bookId: books.id, libraryId: books.libraryId, title: bookMetadata.title, description: bookMetadata.description,
+      bookId: books.id, libraryId: books.libraryId, title: bookMetadata.title,
       authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
         from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = ${books.id}), ARRAY[]::text[])`,
       lockedFields: bookMetadata.lockedFields,
       ...flags,
     }).from(books).leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .where(where).orderBy(asc(books.id)).offset(offset).limit(limit);
-    return { items: items.map(({ description, ...item }) => ({ ...item, hasDescription: Boolean(description?.trim()) })), total: total?.total ?? 0 };
+    return { items, total: total?.total ?? 0 };
   }
 
   async listBookIdentityEvidence(bookId: number, libraryIds: number[], filters?: ContentFilterRules) {

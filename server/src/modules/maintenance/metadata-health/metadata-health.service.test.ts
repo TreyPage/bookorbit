@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { of } from 'rxjs';
-import { MetadataHealthService } from './metadata-health.service';
+import { collectSeriesSuggestions, MetadataHealthService } from './metadata-health.service';
 
 describe('MetadataHealthService', () => {
   const user = { id: 7, isSuperuser: true } as never;
@@ -42,5 +42,17 @@ describe('MetadataHealthService', () => {
   it('does not allow selecting evidence from another book', async () => {
     const { service } = setup();
     await expect(service.suggestions(3, 99, user)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+
+describe('series suggestions', () => {
+  it('groups independent provider agreement and excludes unrelated works', () => {
+    const result = collectSeriesSuggestions([
+      { title: 'Dune', authors: ['Frank Herbert'], seriesName: 'Dune', seriesIndex: '1', provider: 'hardcover', providerId: '1' },
+      { title: 'Dune', authors: ['Frank Herbert'], seriesName: 'Dune', seriesIndex: '1', provider: 'goodreads', providerId: '2' },
+      { title: 'Dune', authors: ['Other Writer'], seriesName: 'Wrong Series', provider: 'google', providerId: '3' },
+    ] as never, 'Dune', 'Frank Herbert');
+    expect(result).toEqual([{ name: 'Dune', position: '1', providers: ['goodreads', 'hardcover'] }]);
   });
 });

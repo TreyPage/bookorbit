@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { MetadataCandidate } from '@bookorbit/types';
 import { firstValueFrom, toArray } from 'rxjs';
 import type { RequestUser } from '../../../common/types/request-user';
 import { BookService } from '../../book/book.service';
@@ -58,13 +59,32 @@ export class MetadataHealthService {
     // Recheck after external requests before exposing the result.
     const latest = (await this.evidence(bookId, user)).find((entry) => entry.fileId === fileId);
     if (!latest || latest.stale || latest.detectedTitle !== file.detectedTitle || latest.detectedAuthor !== file.detectedAuthor ||
-        latest.reviewStatus === 'false_positive' || latest.reviewStatus === 'needs_recheck') {
+        latest.reviewStatus === 'false_positive' || latest.reviewStatus === 'needs_recheck' || latest.status !== file.status || (latest.confidence ?? 0) < 0.85) {
       throw new ConflictException('Verification evidence changed during metadata lookup');
     }
     return {
       fileId, identity: { title, author, confidence: file.confidence },
       localMatches, providerCandidates: providerCandidates.slice(0, 30),
+      seriesSuggestions: collectSeriesSuggestions(providerCandidates, title, author),
       requiresReview: true as const,
     };
   }
+}
+
+
+/** Only providers with an exact normalized work identity contribute to series recommendations. */
+export function collectSeriesSuggestions(candidates: readonly MetadataCandidate[], title: string, author: string) {
+  const normalize = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const groups = new Map<string, { name: string; position: string | null; providers: Set<string> }>();
+  for (const candidate of candidates) {
+    if (!candidate.title || normalize(candidate.title) !== normalize(title) ||
+        !candidate.authors?.some((name) => normalize(name) === normalize(author)) || !candidate.seriesName?.trim()) continue;
+    const position = candidate.seriesIndex == null ? null : String(candidate.seriesIndex);
+    const key = JSON.stringify([normalize(candidate.seriesName), position]);
+    const group = groups.get(key) ?? { name: candidate.seriesName.trim(), position, providers: new Set<string>() };
+    group.providers.add(candidate.provider);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((group) => ({ ...group, providers: [...group.providers].sort() }))
+    .sort((a, b) => b.providers.length - a.providers.length || a.name.localeCompare(b.name));
 }
