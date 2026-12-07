@@ -11,7 +11,7 @@ import { SelfWriteRegistry } from '../../../common/services/self-write-registry.
 import { computeFileHash } from '../../../common/utils/file-hash.utils';
 import { FileWriteService } from '../../file-write/file-write.service';
 import { LibraryService } from '../../library/library.service';
-import { AudiobookOpeningTranscriptionService } from './audiobook-opening-transcription.service';
+import { AudiobookOpeningTranscriptionService, EmptyAudioSampleError } from './audiobook-opening-transcription.service';
 import { ContentVerificationAiService } from './content-verification-ai.service';
 import { extractEpubContentEvidence } from './epub-content-evidence';
 import { ContentVerificationRepository } from './content-verification.repository';
@@ -87,7 +87,7 @@ export class ContentVerificationService {
 
   async verifyFileForSystem(fileId: number) {
     const user = { id: 0, isSuperuser: true } as RequestUser;
-    return this.verifyFile(user, fileId);
+    return this.verifyFile(user, fileId, false);
   }
 
   async list(user: RequestUser, page = 1, pageSize = 50, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all') {
@@ -615,7 +615,7 @@ export class ContentVerificationService {
     return comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' as const : comparison.status;
   }
 
-  private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>) {
+  private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>, force = false) {
     const sampled = parts.length <= 3 ? parts : [parts[0]!, parts[Math.floor((parts.length - 1) / 2)]!, parts[parts.length - 1]!];
     const allEvidence: Array<{ label: string; text: string }> = [];
     const models: string[] = [];
@@ -624,14 +624,20 @@ export class ContentVerificationService {
       const evidence: Array<{ label: string; text: string }> = [];
       const offsets = index === 0 ? [0, 30, 60, 90] : [0];
       for (const offset of offsets) {
-        const transcript = offset === 0 ? await this.transcription.transcribe(part.path) : await this.transcription.transcribe(part.path, offset);
+        let transcript: Awaited<ReturnType<AudiobookOpeningTranscriptionService['transcribe']>>;
+        try {
+          transcript = offset === 0 ? await this.transcription.transcribe(part.path) : await this.transcription.transcribe(part.path, offset);
+        } catch (error) {
+          if (error instanceof EmptyAudioSampleError) break;
+          throw error;
+        }
         models.push(transcript.model);
         if (transcript.transcript.trim()) evidence.push({
           label: sampled.length === 1 && offset === 0 ? `Opening audio transcript (${transcript.sampleSeconds} seconds)` : `Audio transcript: ${part.label} (${offset}–${offset + transcript.sampleSeconds}s)`,
           text: transcript.transcript,
         });
         if (evidence.length === 0) continue;
-        const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'audiobook', evidence });
+        const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'audiobook', evidence, force });
         if (this.finalStatus(comparison) !== 'inconclusive' || offset === offsets[offsets.length - 1]) {
           comparisons.push({ ...comparison, status: this.finalStatus(comparison) });
           break;
@@ -645,8 +651,8 @@ export class ContentVerificationService {
     return { ...selected, source: 'audiobook' as const, evidence: allEvidence, models };
   }
 
-  async verifyFile(user: RequestUser, fileId: number) {
-    return this.serializeVerification(() => this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId)));
+  async verifyFile(user: RequestUser, fileId: number, force = true) {
+    return this.serializeVerification(() => this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId, force)));
   }
 
   private async serializeVerification<T>(operation: () => Promise<T>): Promise<T> {
@@ -663,7 +669,7 @@ export class ContentVerificationService {
     }
   }
 
-  private async verifyFileUnlocked(user: RequestUser, fileId: number) {
+  private async verifyFileUnlocked(user: RequestUser, fileId: number, force: boolean) {
     const file = await this.getAccessibleFile(user, fileId, true);
     const title = file.title?.trim();
     if (!title) throw new BadRequestException('Book metadata must have a title before content can be verified');
@@ -688,7 +694,7 @@ export class ContentVerificationService {
       const selected = parts.length > 1 && parts[0]?.path === file.absolutePath
         ? parts.map((part) => ({ path: part.path, label: basename(part.path) }))
         : [{ path: file.absolutePath, label: basename(file.absolutePath) }];
-      audioComparison = await this.verifyAudioParts(title, file.authors, selected);
+      audioComparison = await this.verifyAudioParts(title, file.authors, selected, force);
       transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
       evidence = audioComparison.evidence;
     } else {
@@ -700,6 +706,7 @@ export class ContentVerificationService {
       expectedAuthors: file.authors,
       source,
       evidence,
+      force,
     });
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
     const status = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;

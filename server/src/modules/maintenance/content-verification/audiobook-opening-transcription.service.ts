@@ -10,6 +10,8 @@ const OPENING_SAMPLE_SECONDS = 30;
 const MAX_AUDIO_SAMPLE_BYTES = 16 * 1024 * 1024;
 const FFMPEG_TIMEOUT_MS = 60_000;
 
+export class EmptyAudioSampleError extends Error {}
+
 export interface OpeningAudioTranscript {
   transcript: string;
   sampleSeconds: number;
@@ -84,7 +86,7 @@ export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ff
         }
         const audio = Buffer.concat(chunks);
         if (audio.length === 0) {
-          reject(new Error('Audiobook opening sample was empty'));
+          reject(new EmptyAudioSampleError('Audiobook opening sample was empty'));
           return;
         }
         resolve(audio);

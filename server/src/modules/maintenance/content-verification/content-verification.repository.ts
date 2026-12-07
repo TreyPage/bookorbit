@@ -242,16 +242,9 @@ export class ContentVerificationRepository {
     await this.db.execute(sql`update content_verification_jobs set status = 'queued', attempts = 0, available_at = now(), updated_at = now(), last_error = null where status in ('failed', 'cancelled')`);
   }
 
-  async listPendingCandidates(afterFileId: number, limit: number, includeAudiobooks: boolean) {
+  private pendingWhere(afterFileId: number, includeAudiobooks: boolean) {
     const supportedFormats = includeAudiobooks ? ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'] : ['epub'];
-    return this.db
-      .select({ fileId: bookFiles.id, format: bookFiles.format })
-      .from(bookFiles)
-      .innerJoin(books, eq(books.id, bookFiles.bookId))
-      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
-      .where(
-        and(
+    return and(
           gt(bookFiles.id, afterFileId),
           sql`not exists (select 1 from content_verification_jobs j where j.file_id = ${bookFiles.id}
             and (j.status in ('queued', 'processing') or (j.identity = ${this.jobIdentity()} and j.status in ('failed', 'cancelled'))))`,
@@ -270,10 +263,25 @@ export class ContentVerificationRepository {
             this.staleIdentity(),
             eq(bookContentVerifications.reviewStatus, 'needs_recheck'),
           ),
-        ),
-      )
-      .orderBy(asc(bookFiles.id))
-      .limit(limit);
+        );
+  }
+
+  async countPendingCandidates(includeAudiobooks: boolean): Promise<number> {
+    const [row] = await this.db.select({ total: count() }).from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
+      .where(this.pendingWhere(0, includeAudiobooks));
+    return row?.total ?? 0;
+  }
+
+  async listPendingCandidates(afterFileId: number, limit: number, includeAudiobooks: boolean) {
+    return this.db.select({ fileId: bookFiles.id, format: bookFiles.format }).from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
+      .where(this.pendingWhere(afterFileId, includeAudiobooks))
+      .orderBy(asc(bookFiles.id)).limit(limit);
   }
 
   async listVerificationFileIdsForBooks(bookIds: number[], includeAudiobooks: boolean): Promise<number[]> {

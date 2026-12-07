@@ -19,6 +19,7 @@ export interface ContentVerificationInput {
   expectedTitle: string;
   expectedAuthors: string[];
   source: 'ebook' | 'audiobook';
+  force?: boolean;
   evidence: Array<{ label: string; text: string }>;
 }
 
@@ -51,7 +52,7 @@ export class ContentVerificationAiService {
       'identity-v3', baseUrl, model, input.source,
       input.evidence.slice(0, 8).map((item) => item.text.slice(0, 10_000)),
     ])).digest('hex');
-    const cached = await this.repository?.readIdentity<ContentVerificationComparison>(key);
+    const cached = input.force ? null : await this.repository?.readIdentity<ContentVerificationComparison>(key);
     if (cached) return enforceBibliographicIdentity(input, cached);
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',

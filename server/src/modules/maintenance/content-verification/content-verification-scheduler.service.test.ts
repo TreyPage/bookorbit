@@ -11,6 +11,7 @@ describe('ContentVerificationSchedulerService', () => {
       enqueueJobs: vi.fn().mockResolvedValue(undefined), recoverJobs: vi.fn().mockResolvedValue(undefined),
       claimJob: vi.fn().mockResolvedValueOnce(job).mockResolvedValue(null),
       finishJob: vi.fn().mockResolvedValue(undefined),
+      countPendingCandidates: vi.fn().mockResolvedValue(0),
       jobCounts: vi.fn().mockResolvedValue({ matches: 0, mismatches: 0, inconclusive: 0, errors: 0, queued: 0, processing: 0, lastRunAt: null, lastError: null }),
       cancelJobs: vi.fn().mockResolvedValue(undefined), retryJobs: vi.fn().mockResolvedValue(undefined),
     };

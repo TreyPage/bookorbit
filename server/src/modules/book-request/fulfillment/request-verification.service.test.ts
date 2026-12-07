@@ -222,8 +222,16 @@ describe('RequestVerificationService against the configured threshold', () => {
       await new Promise((resolve) => setImmediate(resolve));
     };
 
-    return { ingest, finalizeService, downloads, requests, notifier, fulfillment };
+    return { ingest, finalizeService, downloads, requests, notifier, fulfillment, dock };
   }
+
+  it('holds a metadata match when AI content verification reports a mismatch', async () => {
+    const { ingest, finalizeService, fulfillment, dock } = makeService(70);
+    dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
+    await ingest(100);
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), 'AI content verification: mismatch');
+  });
 
   it('files the book when its score clears the configured threshold', async () => {
     const { ingest, finalizeService, requests } = makeService(70);

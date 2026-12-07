@@ -41,6 +41,8 @@ export interface ContentVerificationJobStatus {
   queued: number;
   processing: number;
   paused: boolean;
+  pending: number;
+  total: number;
 }
 
 /**
@@ -63,10 +65,11 @@ export class ContentVerificationSchedulerService {
   ) {}
 
   async getStatus(): Promise<ContentVerificationJobStatus> {
-    const counts = await this.repository.jobCounts();
+    const [counts, pending] = await Promise.all([this.repository.jobCounts(), this.repository.countPendingCandidates(this.transcription.isConfigured())]);
     const paused = this.pauseRequested || (await this.appSettings.getValue('content_verification_paused')) === 'true';
     return {
-      ...counts, paused,
+      ...counts, paused, pending,
+      total: counts.matches + counts.mismatches + counts.inconclusive + counts.errors + counts.queued + counts.processing + pending,
       processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
       status: this.running || counts.processing > 0 ? 'running' : this.verification.isAiConfigured() && !this.providerUnavailable ? 'idle' : 'waiting_for_provider',
     };
@@ -137,12 +140,20 @@ export class ContentVerificationSchedulerService {
     if (this.running) return this.getStatus();
     this.running = true;
     try {
-      if (!this.verification.isAiConfigured()) return await this.finishStatus();
+      await this.processBatch(manual);
+    } finally {
+      this.running = false;
+    }
+    return this.getStatus();
+  }
+
+  private async processBatch(manual: boolean): Promise<void> {
+      if (!this.verification.isAiConfigured()) return;
       const schedule = await this.getSchedule();
-      if (await this.shouldStop(manual)) return await this.finishStatus();
+      if (await this.shouldStop(manual)) return;
       const health = await this.verification.providerHealth();
       this.providerUnavailable = health.ai.healthy === false;
-      if (this.providerUnavailable) return await this.finishStatus();
+      if (this.providerUnavailable) return;
       const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
       await this.repository.recoverJobs();
       const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
@@ -169,15 +180,6 @@ export class ContentVerificationSchedulerService {
           clearInterval(heartbeat);
         }
       }
-    } finally {
-      this.running = false;
-    }
-    return this.getStatus();
-  }
-
-  private async finishStatus(): Promise<ContentVerificationJobStatus> {
-    this.running = false;
-    return this.getStatus();
   }
 
   private async shouldStop(manual: boolean): Promise<boolean> {
