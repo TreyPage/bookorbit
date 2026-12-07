@@ -8,6 +8,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -38,6 +39,10 @@ import {
   type EpubMediaOverlayPlaylist,
 } from '@bookorbit/types';
 
+import { ContentVerificationService } from '../maintenance/content-verification/content-verification.service';
+import { EmptyAudioSampleError } from '../maintenance/content-verification/audiobook-opening-transcription.service';
+import { matchSpokenChapter, selectChapterSamples, type ChapterAssistCandidate } from './chapter-assist';
+import type { ChapterAssistDto } from './dto/chapter-assist.dto';
 import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import {
@@ -117,6 +122,7 @@ export class ChapterEditorService {
     private readonly pauseService: ChapterPauseService,
     private readonly fileWriteService: FileWriteService,
     private readonly userService: UserService,
+    @Optional() private readonly verification?: ContentVerificationService,
   ) {}
 
   async getState(bookId: number, user: RequestUser): Promise<BookChaptersState> {
@@ -261,6 +267,71 @@ export class ChapterEditorService {
 
   private readAlongRuntimeMs(playlist: EpubMediaOverlayPlaylist): number | null {
     return playlist.durationSeconds === null ? null : Math.round(playlist.durationSeconds * 1000);
+  }
+
+  /**
+   * Read-only, bounded discovery around caller-selected timeline points. Silence proposes
+   * sample locations; a spoken heading is evidence, not an exact chapter timestamp.
+   * Existing save/revision/lock workflows remain the only mutation path.
+   */
+  async assist(bookId: number, dto: ChapterAssistDto, user: RequestUser, signal?: AbortSignal) {
+    await this.bookService.verifyBookAccess(bookId, user, 'editor');
+    const verification = this.verification;
+    if (!verification?.isTranscriptionConfigured()) {
+      throw new ServiceUnavailableException('Configure the content verification transcription provider first');
+    }
+    const context = await this.loadContext(bookId);
+    this.assertCurrent(context, dto.baseRevision);
+    const { tracks, totalDurationMs } = this.timeline(context);
+    if (totalDurationMs === null || tracks.some((track) => track.startMs === null || track.durationMs === null)) {
+      throw new ConflictException('Chapter assistance requires known audio track durations');
+    }
+    const points = [...new Set(dto.points)].sort((a, b) => a - b);
+    if (points.some((point) => point >= totalDurationMs)) throw new BadRequestException('A sample point is past the audiobook end');
+    let ebookTitles: string[] = [];
+    if (this.ebookSources(await this.repo.findEbookFiles(bookId)).ebookFileId !== null) {
+      try {
+        ebookTitles = (await this.readEbook(bookId, 'toc', user)).chapters.map((chapter) => chapter.title);
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+      }
+    }
+    const windows = this.pauseWindows(context, points, dto.discover ? 60_000 : 10_000);
+    const candidates: ChapterAssistCandidate[] = [];
+    for (const window of windows) {
+      signal?.throwIfAborted();
+      const analysis = await this.listen(window, signal);
+      for (const sampleMs of selectChapterSamples(window.pointMs, analysis.pauses, dto.discover ?? false)) {
+        signal?.throwIfAborted();
+        const trackIndex = tracks.findIndex(
+          (track) => track.startMs !== null && track.durationMs !== null && sampleMs >= track.startMs && sampleMs < track.startMs + track.durationMs,
+        );
+        if (trackIndex < 0) continue;
+        const track = tracks[trackIndex]!;
+        const offsetMs = sampleMs - track.startMs!;
+        const sampleSeconds = Math.min(15, Math.floor((track.durationMs! - offsetMs) / 1000));
+        if (sampleSeconds < 1) continue;
+        try {
+          const transcript = await verification.transcribeChapterSample(context.tracks[trackIndex]!.absolutePath, offsetMs / 1000, sampleSeconds, signal);
+          const heading = matchSpokenChapter(transcript.transcript, ebookTitles);
+          candidates.push({
+            pointMs: window.pointMs,
+            sampleStartMs: sampleMs,
+            sampleEndMs: sampleMs + sampleSeconds * 1000,
+            title: heading?.title ?? null,
+            evidence: heading?.evidence ?? null,
+            source: heading?.source ?? null,
+            approximate: true,
+            model: transcript.model,
+          });
+        } catch (error) {
+          if (!(error instanceof EmptyAudioSampleError)) throw error;
+        }
+      }
+    }
+    await this.bookService.verifyBookAccess(bookId, user, 'editor');
+    this.assertCurrent(await this.loadContext(bookId), dto.baseRevision);
+    return { revision: context.revision, totalDurationMs, ebookTitles, candidates, requiresReview: true as const };
   }
 
   /** Pauses near each point, for snapping chapter starts. A window whose audio will not decode is marked failed. */

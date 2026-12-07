@@ -9,6 +9,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { ChapterJobService } from './chapter-job.service';
 import { ChapterEditorService } from './chapter-editor.service';
+import { ChapterAssistDto } from './dto/chapter-assist.dto';
 import { AnalyzeBookChaptersDto } from './dto/analyze-book-chapters.dto';
 import { EbookBookChaptersDto } from './dto/ebook-book-chapters.dto';
 import { LookupBookChaptersDto } from './dto/lookup-book-chapters.dto';
@@ -126,6 +127,19 @@ export class ChapterEditorController {
   @RequirePermission(Permission.LibraryEditMetadata)
   readEbook(@Param('bookId', ParseIntPipe) bookId: number, @Query() dto: EbookBookChaptersDto, @CurrentUser() user: RequestUser) {
     return this.service.readEbook(bookId, dto.source, user);
+  }
+
+  @Post('assist')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(Permission.LibraryEditMetadata)
+  assist(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @Body() dto: ChapterAssistDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return withRequestAbort(request, reply, (signal) => this.service.assist(bookId, dto, user, signal));
   }
 
   @Post('analyze')

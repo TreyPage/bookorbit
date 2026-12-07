@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MaintenanceModule } from '../maintenance/maintenance.module';
 
 import { AudiobookChaptersModule } from '../audiobook-chapters/audiobook-chapters.module';
 import { BookMetadataLockModule } from '../book-metadata-lock/book-metadata-lock.module';
@@ -19,6 +20,7 @@ import { ChapterPauseService } from './chapter-pause.service';
 @Module({
   imports: [
     UserModule,
+    MaintenanceModule,
     AudiobookChaptersModule,
     BookMetadataLockModule,
     BookModule,
