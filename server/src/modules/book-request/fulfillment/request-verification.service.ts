@@ -457,9 +457,8 @@ export class RequestVerificationService implements OnModuleInit {
       throw new BadRequestException('This request is no longer waiting for review');
     }
 
-    const claimedDownload = download
-      ? await this.downloads.updateIf(download.id, ['needs_review'], { status: 'failed', errorMessage: reason, ...(preserve ? { bookDockFileId: null } : {}) })
-      : undefined;
+    const downloadPatch = { status: 'failed' as const, errorMessage: reason, ...(preserve ? { bookDockFileId: null } : {}) };
+    const claimedDownload = download ? await this.downloads.updateIf(download.id, ['needs_review'], downloadPatch) : undefined;
     if (download && !claimedDownload) {
       await this.requests.updateIf(requestId, ['failed'], {
         status: 'needs_review',
@@ -504,7 +503,7 @@ export class RequestVerificationService implements OnModuleInit {
     }
 
     this.logger.log(
-      `[book_request.discard_import] [end] requestId=${requestId} dockFileId=${fileId ?? 'none'} downloadId=${download?.id ?? 'none'} userId=${user.id} durationMs=${Date.now() - startedAt} title="${sanitizeLogValue(request.title)}" - a held import was discarded`,
+      `[book_request.discard_import] [end] requestId=${requestId} dockFileId=${fileId ?? 'none'} downloadId=${download?.id ?? 'none'} userId=${user.id} durationMs=${Date.now() - startedAt} title="${sanitizeLogValue(request.title)}" - a held import was ${preserve ? 'quarantined' : 'discarded'}`,
     );
     await this.notifier.notifyResponsible(request, NotificationType.BookRequestFailed, {
       title: preserve ? 'Book request import quarantined' : 'Book request import discarded',
