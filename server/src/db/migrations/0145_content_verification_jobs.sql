@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS content_verification_jobs (
-  file_id integer PRIMARY KEY REFERENCES book_files(id) ON DELETE CASCADE,
+  file_id integer PRIMARY KEY CONSTRAINT content_verification_jobs_file_id_book_files_id_fk REFERENCES book_files(id) ON DELETE CASCADE,
   identity jsonb NOT NULL,
   status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','processing','match','mismatch','inconclusive','failed','cancelled')),
   attempts integer NOT NULL DEFAULT 0,
