@@ -432,9 +432,18 @@ export class RequestVerificationService implements OnModuleInit {
    * The torrent is deliberately untouched. Removing a seed is its own explicit action with its own
    * confirmation, and a discard is a statement about the import rather than about the transfer.
    */
-  async discardHeldImport(requestId: number, user: RequestUser): Promise<void> {
+  async quarantineHeldImport(requestId: number, user: RequestUser): Promise<void> {
+    await this.discardHeldImport(requestId, user, true);
+  }
+
+  async discardHeldImport(requestId: number, user: RequestUser, preserve = false): Promise<void> {
     const { request, download, fileId } = await this.loadHeld(requestId);
-    const reason = 'The imported file was discarded during review';
+    const reason = preserve ? 'The imported file was quarantined during review' : 'The imported file was discarded during review';
+    if (preserve) {
+      if (fileId === null) throw new BadRequestException('No staged file to quarantine');
+      const row = await this.dockRepo.findById(fileId);
+      if (!row?.autoFinalizeSuppressed) throw new BadRequestException('This staged file is not protected from automatic filing');
+    }
     const startedAt = Date.now();
 
     const claimed = await this.requests.updateIf(requestId, ['needs_review'], {
@@ -442,26 +451,27 @@ export class RequestVerificationService implements OnModuleInit {
       statusReason: reason,
       failureCode: null,
       failureMeta: null,
+      ...(preserve ? { bookDockFileId: null } : {}),
     });
     if (!claimed) {
       throw new BadRequestException('This request is no longer waiting for review');
     }
 
-    const claimedDownload = download
-      ? await this.downloads.updateIf(download.id, ['needs_review'], { status: 'failed', errorMessage: reason })
-      : undefined;
+    const downloadPatch = { status: 'failed' as const, errorMessage: reason, ...(preserve ? { bookDockFileId: null } : {}) };
+    const claimedDownload = download ? await this.downloads.updateIf(download.id, ['needs_review'], downloadPatch) : undefined;
     if (download && !claimedDownload) {
       await this.requests.updateIf(requestId, ['failed'], {
         status: 'needs_review',
         statusReason: request.statusReason,
         failureCode: request.failureCode,
         failureMeta: request.failureMeta,
+        ...(preserve ? { bookDockFileId: request.bookDockFileId } : {}),
       });
       throw new BadRequestException('This import is no longer waiting for review');
     }
 
     try {
-      if (fileId !== null) {
+      if (!preserve && fileId !== null) {
         // The request route already authorized this destructive action. Passing the dock's
         // all-files scope is what lets a moderator or self-fulfiller clean up an import uploaded
         // by the pipeline even when they do not separately hold ManageBookDock.
@@ -493,10 +503,10 @@ export class RequestVerificationService implements OnModuleInit {
     }
 
     this.logger.log(
-      `[book_request.discard_import] [end] requestId=${requestId} dockFileId=${fileId ?? 'none'} downloadId=${download?.id ?? 'none'} userId=${user.id} durationMs=${Date.now() - startedAt} title="${sanitizeLogValue(request.title)}" - a held import was discarded`,
+      `[book_request.discard_import] [end] requestId=${requestId} dockFileId=${fileId ?? 'none'} downloadId=${download?.id ?? 'none'} userId=${user.id} durationMs=${Date.now() - startedAt} title="${sanitizeLogValue(request.title)}" - a held import was ${preserve ? 'quarantined' : 'discarded'}`,
     );
     await this.notifier.notifyResponsible(request, NotificationType.BookRequestFailed, {
-      title: 'Book request import discarded',
+      title: preserve ? 'Book request import quarantined' : 'Book request import discarded',
       message: `"${request.title}": ${reason}`,
       actionUrl: '/requests',
       meta: { requestId, downloadId: download?.id ?? null, dockFileId: fileId },
