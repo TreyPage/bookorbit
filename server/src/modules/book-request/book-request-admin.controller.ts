@@ -240,6 +240,21 @@ export class BookRequestAdminController {
     return this.service.getOne(id, user);
   }
 
+  /** Explicit moderator approval to delete the held import and search for another release. */
+  @Post(':id/discard-and-replace')
+  @HttpCode(HttpStatus.OK)
+  @Auditable({
+    action: AuditAction.BookRequestImport,
+    resource: AuditResource.BookRequest,
+    getResourceId: (req) => Number(req.params.id),
+    description: 'Discarded a held import and requested a replacement',
+  })
+  async discardAndReplace(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    await this.verification.discardHeldImport(id, user);
+    await this.service.searchReplacement(id);
+    return this.service.getOne(id, user);
+  }
+
   /**
    * Fulfilment: the approver picks a release out of the ranked list, or hands over a magnet or a
    * .torrent by hand. All three go down the same pipeline from here.
