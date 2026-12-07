@@ -49,11 +49,18 @@ export const SERVER_FEATURES = [
    * kind, several files saved in one request, and `editedAt` so the newer of two saves wins.
    */
   "reading-progress",
+  "tomeward-native-requests",
+  "tomeward-content-verification",
+  "tomeward-verification-controls",
+  "tomeward-chapter-health",
+  "tomeward-library-integrity",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
 
 export interface AppInfoResponse {
+  /** Display identity; keep the separate server-identity protocol compatible with BookOrbit clients. */
+  productName?: "TomeWard";
   /** Stable installation identity, absent on older servers. */
   instanceId?: string;
   version: string;
