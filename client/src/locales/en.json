@@ -9744,6 +9744,10 @@
       "title": "Why this is waiting",
       "scoreShort": "The imported file scored {score} against this request, below the {threshold} needed to file it automatically.",
       "scoreClears": "The imported file scored {score}, which clears the {threshold} needed to file it automatically.",
+      "contentTitle": "AI content verification",
+      "contentStatus": { "match": "Content matches", "mismatch": "Content mismatch", "inconclusive": "Content inconclusive" },
+      "contentConfidence": "{confidence}% confidence",
+      "contentEvidence": "View extracted evidence",
       "verificationOff": "Import checking is off, so this file was never scored against the request.",
       "heldOnRequest": "This release was sent to be checked before filing, so it is waiting for you.",
       "reason": {
