@@ -1199,6 +1199,19 @@ export class BookRequestService {
     return this.getOne(id, user);
   }
 
+  /** Start a replacement only after an explicitly discarded import has settled. */
+  async searchReplacement(id: number): Promise<void> {
+    const changed = await this.repo.updateIf(id, ['failed'], {
+      status: 'approved',
+      statusReason: null,
+      failureCode: null,
+      failureMeta: null,
+    });
+    if (!changed) return;
+    this.gateway.emitChanged();
+    this.automation.considerRequest(id);
+  }
+
   /**
    * Runs one per-request action across a selection, one at a time.
    *
