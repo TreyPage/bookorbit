@@ -20,7 +20,12 @@ export interface OpeningAudioTranscript {
 }
 
 /** Extracts only the opening 30 seconds; ffmpeg receives the path as an argument, never via a shell. */
-export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ffmpeg', offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<Buffer> {
+export function extractOpeningAudioSample(
+  absolutePath: string,
+  ffmpegPath = 'ffmpeg',
+  offsetSeconds = 0,
+  sampleSeconds = OPENING_SAMPLE_SECONDS,
+): Promise<Buffer> {
   if (!isAbsolute(absolutePath)) return Promise.reject(new Error('Audiobook path must be absolute'));
 
   if (!Number.isFinite(offsetSeconds) || offsetSeconds < 0 || !Number.isFinite(sampleSeconds) || sampleSeconds < 1 || sampleSeconds > 60) {
@@ -97,14 +102,20 @@ export function extractOpeningAudioSample(absolutePath: string, ffmpegPath = 'ff
 
 @Injectable()
 export class AudiobookOpeningTranscriptionService {
-  constructor(private readonly config: ConfigService, @Optional() private readonly repository?: ContentVerificationRepository) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly repository?: ContentVerificationRepository,
+  ) {}
 
   isConfigured(): boolean {
     return Boolean(this.config.get<string>('contentVerification.sttBaseUrl'));
   }
 
   async health() {
-    return probeVerificationProvider(this.config.get<string>('contentVerification.sttBaseUrl'), this.config.get<string>('contentVerification.sttApiKey'));
+    return probeVerificationProvider(
+      this.config.get<string>('contentVerification.sttBaseUrl'),
+      this.config.get<string>('contentVerification.sttApiKey'),
+    );
   }
 
   async transcribe(absolutePath: string, offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<OpeningAudioTranscript> {

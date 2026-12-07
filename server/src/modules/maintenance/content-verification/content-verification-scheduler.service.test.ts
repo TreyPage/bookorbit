@@ -2,21 +2,47 @@ import { ContentVerificationSchedulerService } from './content-verification-sche
 
 describe('ContentVerificationSchedulerService', () => {
   function setup() {
-    const values = new Map<string, string>([['content_verification_schedule', JSON.stringify({ enabled: true, startTime: '01:00', endTime: '06:00', batchSize: 2, delaySeconds: 0 })]]);
-    const settings = { getValue: vi.fn((key: string) => Promise.resolve(values.get(key))), setValue: vi.fn((key: string, value: string) => { values.set(key, value); return Promise.resolve(); }) };
+    const values = new Map<string, string>([
+      ['content_verification_schedule', JSON.stringify({ enabled: true, startTime: '01:00', endTime: '06:00', batchSize: 2, delaySeconds: 0 })],
+    ]);
+    const settings = {
+      getValue: vi.fn((key: string) => Promise.resolve(values.get(key))),
+      setValue: vi.fn((key: string, value: string) => {
+        values.set(key, value);
+        return Promise.resolve();
+      }),
+    };
     const job = { file_id: 7, attempts: 1, claim_token: 'token' };
     const repo = {
       listPendingCandidates: vi.fn().mockResolvedValue([{ fileId: 7 }]),
       listVerificationFileIdsForBooks: vi.fn().mockResolvedValue([7]),
-      enqueueJobs: vi.fn().mockResolvedValue(undefined), recoverJobs: vi.fn().mockResolvedValue(undefined),
+      enqueueJobs: vi.fn().mockResolvedValue(undefined),
+      recoverJobs: vi.fn().mockResolvedValue(undefined),
       claimJob: vi.fn().mockResolvedValueOnce(job).mockResolvedValue(null),
       finishJob: vi.fn().mockResolvedValue(undefined),
       countPendingCandidates: vi.fn().mockResolvedValue(0),
-      jobCounts: vi.fn().mockResolvedValue({ matches: 0, mismatches: 0, inconclusive: 0, errors: 0, queued: 0, processing: 0, lastRunAt: null, lastError: null }),
-      cancelJobs: vi.fn().mockResolvedValue(undefined), retryJobs: vi.fn().mockResolvedValue(undefined),
+      jobCounts: vi
+        .fn()
+        .mockResolvedValue({ matches: 0, mismatches: 0, inconclusive: 0, errors: 0, queued: 0, processing: 0, lastRunAt: null, lastError: null }),
+      cancelJobs: vi.fn().mockResolvedValue(undefined),
+      retryJobs: vi.fn().mockResolvedValue(undefined),
     };
-    const verification = { providerHealth: vi.fn().mockResolvedValue({ ai: { healthy: true }, transcription: { healthy: true } }), isAiConfigured: vi.fn().mockReturnValue(true), verifyFileForSystem: vi.fn().mockResolvedValue({ status: 'match' }) };
-    return { service: new ContentVerificationSchedulerService(repo as never, verification as never, { isConfigured: () => false } as never, settings as never), repo, verification, job };
+    const verification = {
+      providerHealth: vi.fn().mockResolvedValue({ ai: { healthy: true }, transcription: { healthy: true } }),
+      isAiConfigured: vi.fn().mockReturnValue(true),
+      verifyFileForSystem: vi.fn().mockResolvedValue({ status: 'match' }),
+    };
+    return {
+      service: new ContentVerificationSchedulerService(
+        repo as never,
+        verification as never,
+        { isConfigured: () => false } as never,
+        settings as never,
+      ),
+      repo,
+      verification,
+      job,
+    };
   }
 
   it('persists import candidates without processing them', async () => {

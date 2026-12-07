@@ -31,14 +31,20 @@ export interface ContentVerificationInput {
 export class ContentVerificationAiService {
   private readonly logger = new Logger(ContentVerificationAiService.name);
 
-  constructor(private readonly config: ConfigService, @Optional() private readonly repository?: ContentVerificationRepository) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly repository?: ContentVerificationRepository,
+  ) {}
 
   isConfigured(): boolean {
     return Boolean(this.config.get<string>('contentVerification.aiBaseUrl'));
   }
 
   async health() {
-    return probeVerificationProvider(this.config.get<string>('contentVerification.aiBaseUrl'), this.config.get<string>('contentVerification.aiApiKey'));
+    return probeVerificationProvider(
+      this.config.get<string>('contentVerification.aiBaseUrl'),
+      this.config.get<string>('contentVerification.aiApiKey'),
+    );
   }
 
   async compare(input: ContentVerificationInput): Promise<ContentVerificationComparison> {
@@ -48,10 +54,9 @@ export class ContentVerificationAiService {
     const timeoutMs = this.config.get<number>('contentVerification.aiTimeoutMs') ?? 180_000;
     if (!baseUrl) throw new ServiceUnavailableException('Content verification AI provider is not configured');
 
-    const key = createHash('sha256').update(JSON.stringify([
-      'identity-v3', baseUrl, model, input.source,
-      input.evidence.slice(0, 8).map((item) => item.text.slice(0, 10_000)),
-    ])).digest('hex');
+    const key = createHash('sha256')
+      .update(JSON.stringify(['identity-v3', baseUrl, model, input.source, input.evidence.slice(0, 8).map((item) => item.text.slice(0, 10_000))]))
+      .digest('hex');
     const cached = input.force ? null : await this.repository?.readIdentity<ContentVerificationComparison>(key);
     if (cached) return enforceBibliographicIdentity(input, cached);
     const response = await fetch(`${baseUrl}/chat/completions`, {
@@ -133,14 +138,22 @@ function enforceBibliographicIdentity(input: ContentVerificationInput, compariso
     return inconclusive('The detected author is unsupported by the supplied evidence.');
   }
   if (!sameBibliographicTitle(input.expectedTitle, title)) {
-    return { ...comparison, status: 'mismatch', explanation: `Bibliographic identity mismatch: detected title "${title}" differs from expected title "${input.expectedTitle}".` };
+    return {
+      ...comparison,
+      status: 'mismatch',
+      explanation: `Bibliographic identity mismatch: detected title "${title}" differs from expected title "${input.expectedTitle}".`,
+    };
   }
   if (!author || input.expectedAuthors.length === 0) {
     return inconclusive('A title alone is insufficient to establish bibliographic identity.');
   }
   const authorMatches = input.expectedAuthors.some((expected) => sameAuthor(expected, author) || sameAuthorWithMinorTypo(expected, author));
   if (!authorMatches) {
-    return { ...comparison, status: 'mismatch', explanation: 'Bibliographic identity mismatch: the detected author differs from the expected author(s).' };
+    return {
+      ...comparison,
+      status: 'mismatch',
+      explanation: 'Bibliographic identity mismatch: the detected author differs from the expected author(s).',
+    };
   }
   return { ...comparison, status: 'match', explanation: 'The extracted title and author agree with the expected identity.' };
 }

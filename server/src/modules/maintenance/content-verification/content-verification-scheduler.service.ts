@@ -65,13 +65,23 @@ export class ContentVerificationSchedulerService {
   ) {}
 
   async getStatus(): Promise<ContentVerificationJobStatus> {
-    const [counts, pending] = await Promise.all([this.repository.jobCounts(), this.repository.countPendingCandidates(this.transcription.isConfigured())]);
+    const [counts, pending] = await Promise.all([
+      this.repository.jobCounts(),
+      this.repository.countPendingCandidates(this.transcription.isConfigured()),
+    ]);
     const paused = this.pauseRequested || (await this.appSettings.getValue('content_verification_paused')) === 'true';
     return {
-      ...counts, paused, pending,
+      ...counts,
+      paused,
+      pending,
       total: counts.matches + counts.mismatches + counts.inconclusive + counts.errors + counts.queued + counts.processing + pending,
       processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
-      status: this.running || counts.processing > 0 ? 'running' : this.verification.isAiConfigured() && !this.providerUnavailable ? 'idle' : 'waiting_for_provider',
+      status:
+        this.running || counts.processing > 0
+          ? 'running'
+          : this.verification.isAiConfigured() && !this.providerUnavailable
+            ? 'idle'
+            : 'waiting_for_provider',
     };
   }
 
@@ -125,9 +135,10 @@ export class ContentVerificationSchedulerService {
   }
 
   async startBatch(): Promise<ContentVerificationJobStatus> {
-    if (!this.running) void this.runBatch(true).catch((error: unknown) => {
-      this.logger.error(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
-    });
+    if (!this.running)
+      void this.runBatch(true).catch((error: unknown) => {
+        this.logger.error(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
+      });
     return this.getStatus();
   }
 
@@ -148,38 +159,38 @@ export class ContentVerificationSchedulerService {
   }
 
   private async processBatch(manual: boolean): Promise<void> {
-      if (!this.verification.isAiConfigured()) return;
-      const schedule = await this.getSchedule();
-      if (await this.shouldStop(manual)) return;
-      const health = await this.verification.providerHealth();
-      this.providerUnavailable = health.ai.healthy === false;
-      if (this.providerUnavailable) return;
-      const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
-      await this.repository.recoverJobs();
-      const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
-      await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
-      for (let i = 0; i < schedule.batchSize; i++) {
-        if (i > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
-        if (await this.shouldStop(manual)) break;
-        const job = await this.repository.claimJob(includeAudio);
-        if (!job) break;
-        const heartbeat = setInterval(() => {
-          void this.repository.renewJob(job).catch((error: unknown) => {
-            this.logger.warn(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
-          });
-        }, 60_000);
-        heartbeat.unref?.();
-        try {
-          const result = await this.verification.verifyFileForSystem(job.file_id);
-          await this.repository.finishJob(job, result.status);
-        } catch (error) {
-          const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
-          await this.repository.finishJob(job, 'error', message);
-          this.logger.warn(`[content-verification.background] fileId=${job.file_id} error="${message}"`);
-        } finally {
-          clearInterval(heartbeat);
-        }
+    if (!this.verification.isAiConfigured()) return;
+    const schedule = await this.getSchedule();
+    if (await this.shouldStop(manual)) return;
+    const health = await this.verification.providerHealth();
+    this.providerUnavailable = health.ai.healthy === false;
+    if (this.providerUnavailable) return;
+    const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
+    await this.repository.recoverJobs();
+    const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
+    await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
+    for (let i = 0; i < schedule.batchSize; i++) {
+      if (i > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
+      if (await this.shouldStop(manual)) break;
+      const job = await this.repository.claimJob(includeAudio);
+      if (!job) break;
+      const heartbeat = setInterval(() => {
+        void this.repository.renewJob(job).catch((error: unknown) => {
+          this.logger.warn(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
+        });
+      }, 60_000);
+      heartbeat.unref?.();
+      try {
+        const result = await this.verification.verifyFileForSystem(job.file_id);
+        await this.repository.finishJob(job, result.status);
+      } catch (error) {
+        const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
+        await this.repository.finishJob(job, 'error', message);
+        this.logger.warn(`[content-verification.background] fileId=${job.file_id} error="${message}"`);
+      } finally {
+        clearInterval(heartbeat);
       }
+    }
   }
 
   private async shouldStop(manual: boolean): Promise<boolean> {

@@ -230,7 +230,11 @@ describe('RequestVerificationService against the configured threshold', () => {
     dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
     await ingest();
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
-    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), 'AI content verification: mismatch');
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: 7 }),
+      'AI content verification: mismatch',
+    );
   });
 
   it('files the book when its score clears the configured threshold', async () => {

@@ -77,7 +77,9 @@ export const bookContentVerificationHistory = pgTable(
 export const contentVerificationJobs = pgTable(
   'content_verification_jobs',
   {
-    fileId: integer('file_id').primaryKey().references(() => bookFiles.id, { onDelete: 'cascade' }),
+    fileId: integer('file_id')
+      .primaryKey()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
     identity: jsonb('identity').notNull(),
     status: text('status').notNull().default('queued'),
     attempts: integer('attempts').notNull().default(0),
@@ -89,7 +91,10 @@ export const contentVerificationJobs = pgTable(
   },
   (t) => [
     index('content_verification_jobs_ready_idx').on(t.status, t.availableAt, t.createdAt),
-    check('content_verification_jobs_status_check', sql`${t.status} in ('queued','processing','match','mismatch','inconclusive','failed','cancelled')`),
+    check(
+      'content_verification_jobs_status_check',
+      sql`${t.status} in ('queued','processing','match','mismatch','inconclusive','failed','cancelled')`,
+    ),
   ],
 );
 

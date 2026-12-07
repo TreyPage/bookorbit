@@ -1125,7 +1125,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     if (this.contentVerification && this.contentVerification.stagedPolicy() !== 'metadata') {
       const metadata = rowForFinalize.selectedMetadata ?? rowForFinalize.embeddedMetadata;
       const reason = await this.contentVerification.checkStagedImport({
-        dockFileId: row.id, title: metadata?.title ?? '', authors: metadata?.authors ?? [],
+        dockFileId: row.id,
+        title: metadata?.title ?? '',
+        authors: metadata?.authors ?? [],
         files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
       });
       if (reason) {

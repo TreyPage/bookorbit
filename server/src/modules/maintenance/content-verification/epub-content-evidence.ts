@@ -77,14 +77,17 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
   let totalChars = 0;
   let truncated = false;
 
-  const prioritizedRefs = itemRefs.slice(0, MAX_SPINE_ITEMS).map((itemRef, index) => ({ itemRef, index })).sort((a, b) => {
-    const rank = (ref: typeof a) => {
-      const id = ref.itemRef['@_idref'];
-      const href = typeof id === 'string' ? manifestItems.get(id)?.href ?? '' : '';
-      return /title|copyright|frontmatter|half.?title/i.test(href) ? 0 : 1;
-    };
-    return rank(a) - rank(b) || a.index - b.index;
-  });
+  const prioritizedRefs = itemRefs
+    .slice(0, MAX_SPINE_ITEMS)
+    .map((itemRef, index) => ({ itemRef, index }))
+    .sort((a, b) => {
+      const rank = (ref: typeof a) => {
+        const id = ref.itemRef['@_idref'];
+        const href = typeof id === 'string' ? (manifestItems.get(id)?.href ?? '') : '';
+        return /title|copyright|frontmatter|half.?title/i.test(href) ? 0 : 1;
+      };
+      return rank(a) - rank(b) || a.index - b.index;
+    });
   if (itemRefs.length > MAX_SPINE_ITEMS) truncated = true;
   for (const { itemRef } of prioritizedRefs) {
     if (documents.length >= MAX_DOCUMENTS || totalChars >= MAX_TOTAL_TEXT_CHARS) {

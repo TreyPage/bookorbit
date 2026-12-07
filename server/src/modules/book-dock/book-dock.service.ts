@@ -73,7 +73,9 @@ export class BookDockService {
     if (!title) throw new BadRequestException('Add or select a book title before running content verification');
 
     return this.contentVerification.verifyStagedContent({
-      dockFileId: row.id, title, authors: metadata?.authors ?? [],
+      dockFileId: row.id,
+      title,
+      authors: metadata?.authors ?? [],
       files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
     });
   }
@@ -82,8 +84,12 @@ export class BookDockService {
     const row = await this.findFileForUser(id, userId, canManageAll);
     const metadata = normalizeBookDockMetadata(row.selectedMetadata ?? row.embeddedMetadata);
     if (!metadata?.title?.trim()) return null;
-    return this.contentVerification.getStagedResult({ dockFileId: row.id, title: metadata.title, authors: metadata.authors ?? [],
-      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)) });
+    return this.contentVerification.getStagedResult({
+      dockFileId: row.id,
+      title: metadata.title,
+      authors: metadata.authors ?? [],
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
+    });
   }
 
   /** Internal request fulfillment uses the request identity, not mutable downloaded tags. */
@@ -91,8 +97,12 @@ export class BookDockService {
     if (this.contentVerification.stagedPolicy() === 'metadata') return null;
     const row = await this.repo.findById(id);
     if (!row || row.status !== 'ready') return 'Book Dock content is not ready for verification.';
-    return this.contentVerification.checkStagedImport({ dockFileId: row.id, title, authors,
-      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)) });
+    return this.contentVerification.checkStagedImport({
+      dockFileId: row.id,
+      title,
+      authors,
+      files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
+    });
   }
 
   async getCoverPath(id: number, userId: number, canManageAll: boolean): Promise<string> {

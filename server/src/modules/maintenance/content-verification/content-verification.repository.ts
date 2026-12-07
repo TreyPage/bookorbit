@@ -32,7 +32,9 @@ export class ContentVerificationRepository {
   }
 
   async readStagedResult<T>(id: number, fingerprint: string): Promise<T | null> {
-    const result = await this.db.execute<{ result: T }>(sql`select result from content_verification_staged_results where dock_file_id = ${id} and fingerprint = ${fingerprint}`);
+    const result = await this.db.execute<{ result: T }>(
+      sql`select result from content_verification_staged_results where dock_file_id = ${id} and fingerprint = ${fingerprint}`,
+    );
     return result.rows[0]?.result ?? null;
   }
 
@@ -43,7 +45,9 @@ export class ContentVerificationRepository {
   }
 
   async readTranscript(key: string): Promise<string | null> {
-    const result = await this.db.execute<{ transcript: string }>(sql`select transcript from content_verification_transcripts where cache_key = ${key}`);
+    const result = await this.db.execute<{ transcript: string }>(
+      sql`select transcript from content_verification_transcripts where cache_key = ${key}`,
+    );
     return result.rows[0]?.transcript ?? null;
   }
 
@@ -53,9 +57,16 @@ export class ContentVerificationRepository {
   }
 
   async listAudioParts(bookId: number) {
-    return this.db.select({ path: bookFiles.absolutePath, format: bookFiles.format, sortOrder: bookFiles.sortOrder })
-      .from(bookFiles).where(and(eq(bookFiles.bookId, bookId), eq(bookFiles.role, 'content'),
-        inArray(sql<string>`lower(${bookFiles.format})`, ['m4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'])))
+    return this.db
+      .select({ path: bookFiles.absolutePath, format: bookFiles.format, sortOrder: bookFiles.sortOrder })
+      .from(bookFiles)
+      .where(
+        and(
+          eq(bookFiles.bookId, bookId),
+          eq(bookFiles.role, 'content'),
+          inArray(sql<string>`lower(${bookFiles.format})`, ['m4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav']),
+        ),
+      )
       .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
   }
 
@@ -100,7 +111,13 @@ export class ContentVerificationRepository {
     )`;
   }
 
-  async listCandidates(libraryIds: number[], offset: number, limit: number, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all', filters?: ContentFilterRules) {
+  async listCandidates(
+    libraryIds: number[],
+    offset: number,
+    limit: number,
+    filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all',
+    filters?: ContentFilterRules,
+  ) {
     if (libraryIds.length === 0) return { items: [], total: 0 };
     const supportedFormats = ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'];
     const where = and(
@@ -208,7 +225,11 @@ export class ContentVerificationRepository {
     return result.rows[0] ?? null;
   }
 
-  async finishJob(job: { file_id: number; attempts: number; claim_token: string }, outcome: 'match' | 'mismatch' | 'inconclusive' | 'error', error?: string) {
+  async finishJob(
+    job: { file_id: number; attempts: number; claim_token: string },
+    outcome: 'match' | 'mismatch' | 'inconclusive' | 'error',
+    error?: string,
+  ) {
     const retry = outcome === 'error' && job.attempts < 3;
     const status = retry ? 'queued' : outcome === 'error' ? 'failed' : outcome;
     await this.db.execute(sql`
@@ -227,11 +248,22 @@ export class ContentVerificationRepository {
     const latest = await this.db.execute<{ last_error: string }>(sql`
       select last_error from content_verification_jobs where last_error is not null order by updated_at desc limit 1
     `);
-    const lastRunAt = result.rows.filter((r) => !['queued', 'cancelled'].includes(r.status)).map((r) => r.last_run ? new Date(r.last_run).toISOString() : '').sort().pop() || null;
-    return { matches: counts.get('match') ?? 0, mismatches: counts.get('mismatch') ?? 0,
-      inconclusive: counts.get('inconclusive') ?? 0, errors: counts.get('failed') ?? 0,
-      queued: counts.get('queued') ?? 0, processing: counts.get('processing') ?? 0,
-      lastRunAt, lastError: latest.rows[0]?.last_error ?? null };
+    const lastRunAt =
+      result.rows
+        .filter((r) => !['queued', 'cancelled'].includes(r.status))
+        .map((r) => (r.last_run ? new Date(r.last_run).toISOString() : ''))
+        .sort()
+        .pop() || null;
+    return {
+      matches: counts.get('match') ?? 0,
+      mismatches: counts.get('mismatch') ?? 0,
+      inconclusive: counts.get('inconclusive') ?? 0,
+      errors: counts.get('failed') ?? 0,
+      queued: counts.get('queued') ?? 0,
+      processing: counts.get('processing') ?? 0,
+      lastRunAt,
+      lastError: latest.rows[0]?.last_error ?? null,
+    };
   }
 
   async cancelJobs() {
@@ -239,35 +271,35 @@ export class ContentVerificationRepository {
   }
 
   async retryJobs() {
-    await this.db.execute(sql`update content_verification_jobs set status = 'queued', attempts = 0, available_at = now(), updated_at = now(), last_error = null where status in ('failed', 'cancelled')`);
+    await this.db.execute(
+      sql`update content_verification_jobs set status = 'queued', attempts = 0, available_at = now(), updated_at = now(), last_error = null where status in ('failed', 'cancelled')`,
+    );
   }
 
   private pendingWhere(afterFileId: number, includeAudiobooks: boolean) {
     const supportedFormats = includeAudiobooks ? ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'] : ['epub'];
     return and(
-          gt(bookFiles.id, afterFileId),
-          sql`not exists (select 1 from content_verification_jobs j where j.file_id = ${bookFiles.id}
+      gt(bookFiles.id, afterFileId),
+      sql`not exists (select 1 from content_verification_jobs j where j.file_id = ${bookFiles.id}
             and (j.status in ('queued', 'processing') or (j.identity = ${this.jobIdentity()} and j.status in ('failed', 'cancelled'))))`,
-          eq(books.status, 'present'),
-          eq(bookFiles.role, 'content'),
-          sql`btrim(${bookMetadata.title}) <> ''`,
-          inArray(sql<string>`lower(${bookFiles.format})`, supportedFormats),
-          // A multipart audiobook is one book: verify its first segment, not every track as a separate title.
-          or(
-            sql`lower(${bookFiles.format}) not in ('m4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav')`,
-            isNull(bookFiles.sortOrder),
-            eq(bookFiles.sortOrder, 0),
-          ),
-          or(
-            isNull(bookContentVerifications.id),
-            this.staleIdentity(),
-            eq(bookContentVerifications.reviewStatus, 'needs_recheck'),
-          ),
-        );
+      eq(books.status, 'present'),
+      eq(bookFiles.role, 'content'),
+      sql`btrim(${bookMetadata.title}) <> ''`,
+      inArray(sql<string>`lower(${bookFiles.format})`, supportedFormats),
+      // A multipart audiobook is one book: verify its first segment, not every track as a separate title.
+      or(
+        sql`lower(${bookFiles.format}) not in ('m4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav')`,
+        isNull(bookFiles.sortOrder),
+        eq(bookFiles.sortOrder, 0),
+      ),
+      or(isNull(bookContentVerifications.id), this.staleIdentity(), eq(bookContentVerifications.reviewStatus, 'needs_recheck')),
+    );
   }
 
   async countPendingCandidates(includeAudiobooks: boolean): Promise<number> {
-    const [row] = await this.db.select({ total: count() }).from(bookFiles)
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
@@ -276,12 +308,15 @@ export class ContentVerificationRepository {
   }
 
   async listPendingCandidates(afterFileId: number, limit: number, includeAudiobooks: boolean) {
-    return this.db.select({ fileId: bookFiles.id, format: bookFiles.format }).from(bookFiles)
+    return this.db
+      .select({ fileId: bookFiles.id, format: bookFiles.format })
+      .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
       .where(this.pendingWhere(afterFileId, includeAudiobooks))
-      .orderBy(asc(bookFiles.id)).limit(limit);
+      .orderBy(asc(bookFiles.id))
+      .limit(limit);
   }
 
   async listVerificationFileIdsForBooks(bookIds: number[], includeAudiobooks: boolean): Promise<number[]> {
@@ -329,7 +364,15 @@ export class ContentVerificationRepository {
       .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(and(eq(bookFiles.id, fileId), eq(bookFiles.role, 'content'), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
+      .where(
+        and(
+          eq(bookFiles.id, fileId),
+          eq(bookFiles.role, 'content'),
+          eq(books.status, 'present'),
+          inArray(books.libraryId, libraryIds),
+          ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+        ),
+      )
       .limit(1);
     if (!file) return null;
 
@@ -414,7 +457,14 @@ export class ContentVerificationRepository {
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
-      .where(and(eq(bookFiles.id, fileId), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
+      .where(
+        and(
+          eq(bookFiles.id, fileId),
+          eq(books.status, 'present'),
+          inArray(books.libraryId, libraryIds),
+          ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+        ),
+      )
       .limit(1);
     if (!source) return null;
 
@@ -452,7 +502,14 @@ export class ContentVerificationRepository {
         .from(books)
         .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
         .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
-        .where(and(eq(books.id, targetBookId), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
+        .where(
+          and(
+            eq(books.id, targetBookId),
+            eq(books.status, 'present'),
+            inArray(books.libraryId, libraryIds),
+            ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+          ),
+        )
         .limit(1);
       if (targetRow) {
         target = {
