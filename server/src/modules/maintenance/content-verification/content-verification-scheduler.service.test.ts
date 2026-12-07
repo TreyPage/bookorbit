@@ -14,7 +14,7 @@ describe('ContentVerificationSchedulerService', () => {
       jobCounts: vi.fn().mockResolvedValue({ matches: 0, mismatches: 0, inconclusive: 0, errors: 0, queued: 0, processing: 0, lastRunAt: null, lastError: null }),
       cancelJobs: vi.fn().mockResolvedValue(undefined), retryJobs: vi.fn().mockResolvedValue(undefined),
     };
-    const verification = { isAiConfigured: vi.fn().mockReturnValue(true), verifyFileForSystem: vi.fn().mockResolvedValue({ status: 'match' }) };
+    const verification = { providerHealth: vi.fn().mockResolvedValue({ ai: { healthy: true }, transcription: { healthy: true } }), isAiConfigured: vi.fn().mockReturnValue(true), verifyFileForSystem: vi.fn().mockResolvedValue({ status: 'match' }) };
     return { service: new ContentVerificationSchedulerService(repo as never, verification as never, { isConfigured: () => false } as never, settings as never), repo, verification, job };
   }
 

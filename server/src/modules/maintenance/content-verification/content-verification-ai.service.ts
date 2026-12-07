@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { probeVerificationProvider, readProviderJson } from './provider-response';
 
 export type ContentVerificationStatus = 'match' | 'mismatch' | 'inconclusive';
 
@@ -31,6 +32,10 @@ export class ContentVerificationAiService {
 
   isConfigured(): boolean {
     return Boolean(this.config.get<string>('contentVerification.aiBaseUrl'));
+  }
+
+  async health() {
+    return probeVerificationProvider(this.config.get<string>('contentVerification.aiBaseUrl'), this.config.get<string>('contentVerification.aiApiKey'));
   }
 
   async compare(input: ContentVerificationInput): Promise<ContentVerificationComparison> {
@@ -82,7 +87,7 @@ export class ContentVerificationAiService {
       throw new ServiceUnavailableException(`Content verification AI request failed (HTTP ${response.status})`);
     }
 
-    const payload = (await response.json()) as {
+    const payload = (await readProviderJson(response)) as {
       choices?: Array<{ message?: { content?: string | null } }>;
     };
     const content = payload.choices?.[0]?.message?.content;

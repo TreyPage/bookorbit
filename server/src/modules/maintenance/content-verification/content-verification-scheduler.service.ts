@@ -53,6 +53,7 @@ export class ContentVerificationSchedulerService {
   private readonly logger = new Logger(ContentVerificationSchedulerService.name);
   private running = false;
   private pauseRequested = false;
+  private providerUnavailable = false;
 
   constructor(
     private readonly repository: ContentVerificationRepository,
@@ -67,7 +68,7 @@ export class ContentVerificationSchedulerService {
     return {
       ...counts, paused,
       processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
-      status: this.running || counts.processing > 0 ? 'running' : this.verification.isAiConfigured() ? 'idle' : 'waiting_for_provider',
+      status: this.running || counts.processing > 0 ? 'running' : this.verification.isAiConfigured() && !this.providerUnavailable ? 'idle' : 'waiting_for_provider',
     };
   }
 
@@ -139,7 +140,10 @@ export class ContentVerificationSchedulerService {
       if (!this.verification.isAiConfigured()) return await this.finishStatus();
       const schedule = await this.getSchedule();
       if (await this.shouldStop(manual)) return await this.finishStatus();
-      const includeAudio = this.transcription.isConfigured();
+      const health = await this.verification.providerHealth();
+      this.providerUnavailable = health.ai.healthy === false;
+      if (this.providerUnavailable) return await this.finishStatus();
+      const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
       await this.repository.recoverJobs();
       const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
       await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
@@ -148,6 +152,12 @@ export class ContentVerificationSchedulerService {
         if (await this.shouldStop(manual)) break;
         const job = await this.repository.claimJob(includeAudio);
         if (!job) break;
+        const heartbeat = setInterval(() => {
+          void this.repository.renewJob(job).catch((error: unknown) => {
+            this.logger.warn(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
+          });
+        }, 60_000);
+        heartbeat.unref?.();
         try {
           const result = await this.verification.verifyFileForSystem(job.file_id);
           await this.repository.finishJob(job, result.status);
@@ -155,6 +165,8 @@ export class ContentVerificationSchedulerService {
           const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
           await this.repository.finishJob(job, 'error', message);
           this.logger.warn(`[content-verification.background] fileId=${job.file_id} error="${message}"`);
+        } finally {
+          clearInterval(heartbeat);
         }
       }
     } finally {

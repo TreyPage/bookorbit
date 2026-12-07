@@ -2,6 +2,7 @@ import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { ContentVerificationRepository } from './content-verification.repository';
+import { probeVerificationProvider, readProviderJson } from './provider-response';
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 
@@ -100,6 +101,10 @@ export class AudiobookOpeningTranscriptionService {
     return Boolean(this.config.get<string>('contentVerification.sttBaseUrl'));
   }
 
+  async health() {
+    return probeVerificationProvider(this.config.get<string>('contentVerification.sttBaseUrl'), this.config.get<string>('contentVerification.sttApiKey'));
+  }
+
   async transcribe(absolutePath: string, offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<OpeningAudioTranscript> {
     const baseUrl = this.config.get<string>('contentVerification.sttBaseUrl')?.replace(/\/$/, '');
     const model = this.config.get<string>('contentVerification.sttModel') || 'Systran/faster-whisper-small';
@@ -122,9 +127,10 @@ export class AudiobookOpeningTranscriptionService {
       signal: AbortSignal.timeout(90_000),
     });
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       throw new ServiceUnavailableException(`Audiobook transcription failed (HTTP ${response.status})`);
     }
-    const result = (await response.json()) as { text?: unknown };
+    const result = (await readProviderJson(response)) as { text?: unknown };
     if (typeof result.text !== 'string') {
       throw new ServiceUnavailableException('Audiobook transcription provider returned an invalid transcript');
     }

@@ -75,6 +75,16 @@ export class ContentVerificationService {
     return this.transcription.isConfigured();
   }
 
+  async providerHealth() {
+    const [ai, transcription] = await Promise.all([this.ai.health(), this.transcription.health()]);
+    return { ai, transcription };
+  }
+
+  async getHistory(user: RequestUser, fileId: number) {
+    await this.getAccessibleFile(user, fileId);
+    return this.repository.verificationHistory(fileId);
+  }
+
   async verifyFileForSystem(fileId: number) {
     const user = { id: 0, isSuperuser: true } as RequestUser;
     return this.verifyFile(user, fileId);

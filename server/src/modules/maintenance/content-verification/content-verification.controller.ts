@@ -25,6 +25,12 @@ export class ContentVerificationController {
     return this.scheduler.getStatus();
   }
 
+  @Get('background/providers')
+  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
+  getProviders() {
+    return this.service.providerHealth();
+  }
+
   @Get('background/settings')
   @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getBackgroundSettings() {
@@ -70,6 +76,11 @@ export class ContentVerificationController {
   @Get()
   list(@Query() dto: ListContentVerificationDto, @CurrentUser() user: RequestUser) {
     return this.service.list(user, dto.page, dto.pageSize, dto.filter);
+  }
+
+  @Get(':fileId/history')
+  getHistory(@Param('fileId', ParseIntPipe) fileId: number, @CurrentUser() user: RequestUser) {
+    return this.service.getHistory(user, fileId);
   }
 
   @Get(':fileId')

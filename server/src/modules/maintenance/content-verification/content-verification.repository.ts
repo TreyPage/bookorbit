@@ -16,6 +16,21 @@ type Db = NodePgDatabase<typeof schema>;
 export class ContentVerificationRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  async verificationHistory(fileId: number) {
+    const result = await this.db.execute<{ snapshot: unknown; recorded_at: Date }>(sql`
+      select snapshot, recorded_at from book_content_verification_history
+      where book_file_id = ${fileId} order by recorded_at desc, id desc limit 100
+    `);
+    return result.rows.map((row) => ({ snapshot: row.snapshot, recordedAt: row.recorded_at }));
+  }
+
+  async renewJob(job: { file_id: number; claim_token: string }): Promise<void> {
+    await this.db.execute(sql`
+      update content_verification_jobs set updated_at = now()
+      where file_id = ${job.file_id} and status = 'processing' and claim_token = ${job.claim_token}::uuid
+    `);
+  }
+
   async readStagedResult<T>(id: number, fingerprint: string): Promise<T | null> {
     const result = await this.db.execute<{ result: T }>(sql`select result from content_verification_staged_results where dock_file_id = ${id} and fingerprint = ${fingerprint}`);
     return result.rows[0]?.result ?? null;
