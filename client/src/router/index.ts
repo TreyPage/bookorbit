@@ -707,6 +707,12 @@ export const routes: RouteRecordRaw[] = [
             redirect: { name: 'tools-library-integrity' },
           },
           {
+            path: 'ai',
+            name: 'tools-ai',
+            component: () => import('@/features/tools/ai/views/AiToolsView.vue'),
+            meta: { title: () => t('tools.ai.title') },
+          },
+          {
             path: 'chapter-health',
             name: 'tools-chapter-health',
             component: () => import('@/features/tools/chapter-health/views/ChapterHealthView.vue'),
