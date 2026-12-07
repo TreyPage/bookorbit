@@ -98,9 +98,11 @@ describe('ContentVerificationService', () => {
   });
 
   it('records a human mismatch decision and reviewer note without changing metadata', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'mismatch' });
+    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', expectedTitle: 'Dune', expectedAuthors: ['Frank Herbert'], status: 'mismatch' });
     repository.updateReview.mockResolvedValue({
       fileHash: 'abc123',
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
       reviewStatus: 'confirmed_mismatch',
       reviewNote: 'This file contains a different novel.',
       reviewedBy: 10,
@@ -127,13 +129,13 @@ describe('ContentVerificationService', () => {
   });
 
   it('rejects mismatch confirmation when the AI result is not a mismatch', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'match' });
+    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', expectedTitle: 'Dune', expectedAuthors: ['Frank Herbert'], status: 'match' });
     await expect(service.reviewFile({ id: 10 } as never, 7, 'false_positive')).rejects.toBeInstanceOf(BadRequestException);
     expect(repository.updateReview).not.toHaveBeenCalled();
   });
 
   it('allows a human to resolve an inconclusive result as a mismatch or false positive', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'inconclusive' });
+    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', expectedTitle: 'Dune', expectedAuthors: ['Frank Herbert'], status: 'inconclusive' });
     repository.updateReview.mockResolvedValue({ fileHash: 'abc123', reviewStatus: 'confirmed_mismatch' });
 
     await expect(service.reviewFile({ id: 10 } as never, 7, 'confirmed_mismatch')).resolves.toMatchObject({
@@ -197,7 +199,7 @@ describe('ContentVerificationService', () => {
       requiresApproval: true,
       executionAvailable: true,
     });
-    expect(repository.findCorrectionContext).toHaveBeenCalledWith(7, [2], undefined);
+    expect(repository.findCorrectionContext).toHaveBeenCalledWith(7, [2], undefined, undefined);
   });
 
   it('requires the source path to remain unchanged between preview and locked execution', async () => {
@@ -701,4 +703,16 @@ describe('ContentVerificationService', () => {
     repository.findFileForVerification.mockResolvedValue({ ...file, title: null });
     await expect(service.verifyFile({ id: 10 } as never, 7)).rejects.toBeInstanceOf(BadRequestException);
   });
+  it('rejects a review of a result for changed metadata', async () => {
+    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', expectedTitle: 'Old Title', expectedAuthors: ['Frank Herbert'], status: 'mismatch' });
+    await expect(service.reviewFile({ id: 10 } as never, 7, 'confirmed_mismatch')).rejects.toBeInstanceOf(BadRequestException);
+    expect(repository.updateReview).not.toHaveBeenCalled();
+  });
+
+  it('holds an import when required AI is unavailable', async () => {
+    config.get.mockImplementation((key: string) => key === 'contentVerification.importPolicy' ? 'required' : 'qwen3.5:4b');
+    vi.spyOn(service, 'verifyStagedContent').mockRejectedValueOnce(new Error('provider offline'));
+    await expect(service.checkStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toContain('manual review');
+  });
+
 });

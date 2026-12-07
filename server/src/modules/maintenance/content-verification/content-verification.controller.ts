@@ -20,6 +20,7 @@ export class ContentVerificationController {
   ) {}
 
   @Get('background/status')
+  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getBackgroundStatus() {
     return this.scheduler.getStatus();
   }
@@ -99,7 +100,7 @@ export class ContentVerificationController {
   }
 
   @Post(':fileId/correction/execute')
-  @RequirePermission(Permission.LibraryEditMetadata)
+  @RequirePermission(Permission.LibraryEditMetadata, Permission.LibraryDeleteBooks)
   executeCorrection(
     @Param('fileId', ParseIntPipe) fileId: number,
     @Body() dto: PreviewContentVerificationCorrectionDto,
@@ -109,6 +110,7 @@ export class ContentVerificationController {
   }
 
   @Post(':fileId/verify')
+  @RequirePermission(Permission.LibraryEditMetadata)
   verifyFile(@Param('fileId', ParseIntPipe) fileId: number, @CurrentUser() user: RequestUser) {
     return this.service.verifyFile(user, fileId);
   }

@@ -332,7 +332,7 @@ export class ContentVerificationRepository {
     return result;
   }
 
-  async findCorrectionContext(fileId: number, libraryIds: number[], targetBookId?: number) {
+  async findCorrectionContext(fileId: number, libraryIds: number[], targetBookId?: number, filters?: ContentFilterRules) {
     if (libraryIds.length === 0) return null;
     const [source] = await this.db
       .select({
@@ -351,6 +351,7 @@ export class ContentVerificationRepository {
         fileHash: bookFiles.fileHash,
         title: bookMetadata.title,
         verificationStatus: bookContentVerifications.status,
+        verificationStale: this.staleIdentity(),
         verificationFileHash: bookContentVerifications.fileHash,
         reviewStatus: bookContentVerifications.reviewStatus,
       })
@@ -360,7 +361,7 @@ export class ContentVerificationRepository {
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
-      .where(and(eq(bookFiles.id, fileId), eq(books.status, 'present'), inArray(books.libraryId, libraryIds)))
+      .where(and(eq(bookFiles.id, fileId), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
       .limit(1);
     if (!source) return null;
 
@@ -398,7 +399,7 @@ export class ContentVerificationRepository {
         .from(books)
         .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
         .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
-        .where(and(eq(books.id, targetBookId), eq(books.status, 'present')))
+        .where(and(eq(books.id, targetBookId), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
         .limit(1);
       if (targetRow) {
         target = {
@@ -427,9 +428,9 @@ export class ContentVerificationRepository {
     return Boolean(existing);
   }
 
-  async findCorrectionTargets(fileId: number, libraryIds: number[], query: string) {
-    const context = await this.findCorrectionContext(fileId, libraryIds);
-    if (!context || context.source.reviewStatus !== 'confirmed_mismatch') return null;
+  async findCorrectionTargets(fileId: number, libraryIds: number[], query: string, filters?: ContentFilterRules) {
+    const context = await this.findCorrectionContext(fileId, libraryIds, undefined, filters);
+    if (!context || context.source.reviewStatus !== 'confirmed_mismatch' || context.source.verificationStale) return null;
     const normalizedQuery = query.trim();
     return this.db
       .select({
@@ -444,6 +445,7 @@ export class ContentVerificationRepository {
       .where(
         and(
           eq(books.libraryId, context.source.libraryId),
+          ...(filters ? buildContentFilterClauses(filters, this.db) : []),
           eq(books.libraryFolderId, context.source.libraryFolderId),
           eq(books.status, 'present'),
           ne(books.id, context.source.bookId),

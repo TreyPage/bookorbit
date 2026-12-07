@@ -98,17 +98,19 @@ export class ContentVerificationAiService {
  */
 function enforceBibliographicIdentity(input: ContentVerificationInput, comparison: ContentVerificationComparison): ContentVerificationComparison {
   const inconclusive = (explanation: string): ContentVerificationComparison => ({ ...comparison, status: 'inconclusive', explanation });
+  if (comparison.status === 'inconclusive') return comparison;
+  const contains = (text: string, phrase: string) => Boolean(phrase) && ` ${text} `.includes(` ${phrase} `);
   const normalizedQuote = normalizeIdentity(comparison.evidence ?? '');
   const supplied = input.evidence.slice(0, 8).map((item) => normalizeIdentity(item.text.slice(0, 10_000)));
-  if (!normalizedQuote || !supplied.some((text) => text.includes(normalizedQuote))) {
+  if (!normalizedQuote || !supplied.some((text) => contains(text, normalizedQuote))) {
     return inconclusive('No supporting quotation could be located in the supplied evidence.');
   }
   const title = comparison.detectedTitle;
-  if (!title || !supplied.some((text) => text.includes(normalizeIdentity(title)))) {
+  if (!title || !contains(normalizedQuote, normalizeIdentity(title))) {
     return inconclusive('The detected title is missing or unsupported by the supplied evidence.');
   }
   const author = comparison.detectedAuthor;
-  if (author && !supplied.some((text) => text.includes(normalizeIdentity(author)))) {
+  if (author && !supplied.some((text) => contains(text, normalizeIdentity(author)))) {
     return inconclusive('The detected author is unsupported by the supplied evidence.');
   }
   if (!sameBibliographicTitle(input.expectedTitle, title)) {

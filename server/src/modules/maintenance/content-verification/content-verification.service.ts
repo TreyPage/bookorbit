@@ -98,7 +98,9 @@ export class ContentVerificationService {
       const file = await this.getAccessibleFile(user, fileId, true);
       const existing = await this.repository.findResultForFile(fileId);
       if (!existing) throw new NotFoundException('Content verification result not found');
-      if (existing.fileHash !== file.fileHash) throw new BadRequestException('Verification result is stale; recheck the file first');
+      if (reviewStatus !== 'needs_recheck' && (existing.fileHash !== file.fileHash || existing.expectedTitle !== file.title?.trim() || JSON.stringify(existing.expectedAuthors) !== JSON.stringify(file.authors))) {
+        throw new BadRequestException('Verification result is stale; recheck the file first');
+      }
       if (reviewStatus !== 'needs_recheck' && !['mismatch', 'inconclusive'].includes(existing.status)) {
         throw new BadRequestException('Only mismatch or inconclusive AI results can be confirmed or marked as false positives');
       }
@@ -109,7 +111,7 @@ export class ContentVerificationService {
         reviewedAt: new Date(),
       });
       if (!result) throw new NotFoundException('Content verification result not found');
-      return { ...result, stale: result.fileHash !== file.fileHash };
+      return { ...result, stale: result.fileHash !== file.fileHash || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
     });
   }
 
@@ -119,7 +121,7 @@ export class ContentVerificationService {
     input: { targetType: 'existing_book' | 'new_book'; targetBookId?: number; title?: string; author?: string },
   ) {
     const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-    const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId);
+    const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId, user.isSuperuser ? undefined : user.contentFilters);
     if (!context) throw new NotFoundException('Book file not found or not editable');
     const { source, contentFileCount, audioContentCount, target, targetFormatCount } = context;
 
@@ -127,7 +129,7 @@ export class ContentVerificationService {
     if (source.reviewStatus !== 'confirmed_mismatch') {
       throw new BadRequestException('Confirm the content mismatch before preparing a file correction');
     }
-    if (!source.fileHash || source.verificationFileHash !== source.fileHash) {
+    if (!source.fileHash || source.verificationFileHash !== source.fileHash || source.verificationStale) {
       throw new BadRequestException('The verification result is stale; verify the current file again before correcting it');
     }
     const supported = new Set(['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav']);
@@ -255,7 +257,7 @@ export class ContentVerificationService {
 
   async searchCorrectionTargets(user: RequestUser, fileId: number, query = '') {
     const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-    const targets = await this.repository.findCorrectionTargets(fileId, libraryIds, query.slice(0, 200));
+    const targets = await this.repository.findCorrectionTargets(fileId, libraryIds, query.slice(0, 200), user.isSuperuser ? undefined : user.contentFilters);
     if (!targets) throw new NotFoundException('Book file not found or not editable');
     return targets;
   }
@@ -286,7 +288,7 @@ export class ContentVerificationService {
             throw new BadRequestException('The source book changed while preparing this correction; preview it again');
           }
           const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-          const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId);
+          const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId, user.isSuperuser ? undefined : user.contentFilters);
           if (!context || context.source.absolutePath !== preview.sourcePath) {
             throw new BadRequestException('The source file changed while preparing this correction; preview it again');
           }
@@ -652,7 +654,7 @@ export class ContentVerificationService {
   }
 
   private async verifyFileUnlocked(user: RequestUser, fileId: number) {
-    const file = await this.getAccessibleFile(user, fileId);
+    const file = await this.getAccessibleFile(user, fileId, true);
     const title = file.title?.trim();
     if (!title) throw new BadRequestException('Book metadata must have a title before content can be verified');
 
