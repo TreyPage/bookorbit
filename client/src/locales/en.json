@@ -9267,6 +9267,7 @@
       "left": "You have left this request",
       "bulkRejected": "{count, plural, one {# request rejected} other {# requests rejected}}",
       "bulkRejectedPartial": "{done} rejected, {failed} could not be",
+      "replacementRequested": "Replacement requested",
       "importDiscarded": "The imported file was discarded",
       "pairApproved": "Approved both",
       "pairRejected": "Rejected both"
@@ -9660,6 +9661,8 @@
       "cancelDescriptionWithDownload": "The active transfer is stopped. Data in the download client is kept; partial direct-download staging is deleted.",
       "deleteTitle": "Delete this request?",
       "deleteDescription": "The request and the record of who asked for it go for good, for everyone. Any torrent still seeding is removed from the download client with its files kept. Direct-download staging is cleaned automatically. Dismissing the request instead only hides it from your own list.",
+      "discardAndReplaceTitle": "Discard this import and request a replacement?",
+      "discardAndReplaceDescription": "This deletes the staged files from the Book Dock and requests another release. Existing torrents keep seeding. Automatic search depends on your request settings.",
       "discardImportTitle": "Discard this import?",
       "discardImportDescription": "The downloaded files are removed from the Book Dock and the request is marked failed. The torrent keeps seeding; stop it separately if you want it gone.",
       "leaveTitle": "Leave this request?",
@@ -9805,6 +9808,7 @@
       "filed": "Filed into your library.",
       "fileFailed": "Could not file this import",
       "discard": "Discard this import",
+      "discardAndReplace": "Discard and replace",
       "discardHint": "Use this when the release turned out to be the wrong book. The files are removed from the Book Dock and the request is marked failed."
     },
     "sources": {
