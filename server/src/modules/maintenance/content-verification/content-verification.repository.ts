@@ -92,6 +92,84 @@ export class ContentVerificationRepository {
     return { items, total: countRow?.total ?? 0 };
   }
 
+  private jobIdentity() {
+    return sql`jsonb_build_array(${bookFiles.fileHash}, btrim(${bookMetadata.title}), coalesce((
+      select jsonb_agg(a.name order by ba.display_order) from book_authors ba join authors a on a.id = ba.author_id
+      where ba.book_id = ${books.id}
+    ), '[]'::jsonb))`;
+  }
+
+  async enqueueJobs(fileIds: number[]): Promise<void> {
+    if (fileIds.length === 0) return;
+    await this.db.execute(sql`
+      insert into content_verification_jobs (file_id, identity)
+      select ${bookFiles.id}, ${this.jobIdentity()} from ${bookFiles}
+      join ${books} on ${books.id} = ${bookFiles.bookId}
+      join ${bookMetadata} on ${bookMetadata.bookId} = ${books.id}
+      where ${inArray(bookFiles.id, fileIds)}
+      on conflict (file_id) do update set identity = excluded.identity, status = 'queued',
+        attempts = 0, available_at = now(), updated_at = now(), last_error = null, claim_token = null
+      where content_verification_jobs.status not in ('queued', 'processing')
+        and (content_verification_jobs.identity is distinct from excluded.identity or content_verification_jobs.status in ('match', 'mismatch', 'inconclusive'))
+    `);
+  }
+
+  async recoverJobs(): Promise<void> {
+    await this.db.execute(sql`
+      update content_verification_jobs set status = case when attempts >= 3 then 'failed' else 'queued' end,
+        updated_at = now(), claim_token = null, last_error = 'Interrupted verification'
+      where status = 'processing' and updated_at < now() - interval '30 minutes'
+    `);
+  }
+
+  async claimJob(includeAudio: boolean) {
+    const result = await this.db.execute<{ file_id: number; attempts: number; claim_token: string }>(sql`
+      update content_verification_jobs set status = 'processing', attempts = attempts + 1,
+        updated_at = now(), claim_token = gen_random_uuid()
+      where file_id = (
+        select j.file_id from content_verification_jobs j join book_files f on f.id = j.file_id
+        where j.status = 'queued' and j.available_at <= now()
+          and (${includeAudio} or lower(f.format) = 'epub')
+        order by j.created_at, j.file_id limit 1 for update of j skip locked
+      ) returning file_id, attempts, claim_token
+    `);
+    return result.rows[0] ?? null;
+  }
+
+  async finishJob(job: { file_id: number; attempts: number; claim_token: string }, outcome: 'match' | 'mismatch' | 'inconclusive' | 'error', error?: string) {
+    const retry = outcome === 'error' && job.attempts < 3;
+    const status = retry ? 'queued' : outcome === 'error' ? 'failed' : outcome;
+    await this.db.execute(sql`
+      update content_verification_jobs set status = ${status}, last_error = ${error ?? null},
+        available_at = now() + (${retry ? (job.attempts === 1 ? 60 : 300) : 0} * interval '1 second'),
+        updated_at = now(), claim_token = null
+      where file_id = ${job.file_id} and status = 'processing' and claim_token = ${job.claim_token}::uuid
+    `);
+  }
+
+  async jobCounts() {
+    const result = await this.db.execute<{ status: string; total: number; last_run: Date | null }>(sql`
+      select status, count(*)::int as total, max(updated_at) as last_run from content_verification_jobs group by status
+    `);
+    const counts = new Map(result.rows.map((r) => [r.status, Number(r.total)]));
+    const latest = await this.db.execute<{ last_error: string }>(sql`
+      select last_error from content_verification_jobs where last_error is not null order by updated_at desc limit 1
+    `);
+    const lastRunAt = result.rows.filter((r) => !['queued', 'cancelled'].includes(r.status)).map((r) => r.last_run ? new Date(r.last_run).toISOString() : '').sort().pop() || null;
+    return { matches: counts.get('match') ?? 0, mismatches: counts.get('mismatch') ?? 0,
+      inconclusive: counts.get('inconclusive') ?? 0, errors: counts.get('failed') ?? 0,
+      queued: counts.get('queued') ?? 0, processing: counts.get('processing') ?? 0,
+      lastRunAt, lastError: latest.rows[0]?.last_error ?? null };
+  }
+
+  async cancelJobs() {
+    await this.db.execute(sql`update content_verification_jobs set status = 'cancelled', updated_at = now() where status = 'queued'`);
+  }
+
+  async retryJobs() {
+    await this.db.execute(sql`update content_verification_jobs set status = 'queued', attempts = 0, available_at = now(), updated_at = now(), last_error = null where status in ('failed', 'cancelled')`);
+  }
+
   async listPendingCandidates(afterFileId: number, limit: number, includeAudiobooks: boolean) {
     const supportedFormats = includeAudiobooks ? ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'] : ['epub'];
     return this.db
@@ -103,6 +181,8 @@ export class ContentVerificationRepository {
       .where(
         and(
           gt(bookFiles.id, afterFileId),
+          sql`not exists (select 1 from content_verification_jobs j where j.file_id = ${bookFiles.id}
+            and (j.status in ('queued', 'processing') or (j.identity = ${this.jobIdentity()} and j.status in ('failed', 'cancelled'))))`,
           eq(books.status, 'present'),
           eq(bookFiles.role, 'content'),
           sql`btrim(${bookMetadata.title}) <> ''`,

@@ -38,6 +38,9 @@ export interface ContentVerificationJobStatus {
   errors: number;
   lastRunAt: string | null;
   lastError: string | null;
+  queued: number;
+  processing: number;
+  paused: boolean;
 }
 
 /**
@@ -49,19 +52,7 @@ export interface ContentVerificationJobStatus {
 export class ContentVerificationSchedulerService {
   private readonly logger = new Logger(ContentVerificationSchedulerService.name);
   private running = false;
-  private afterFileId = 0;
-  private readonly pendingFileIds: number[] = [];
-  private readonly queuedFileIds = new Set<number>();
-  private status: ContentVerificationJobStatus = {
-    status: 'idle',
-    processed: 0,
-    matches: 0,
-    mismatches: 0,
-    inconclusive: 0,
-    errors: 0,
-    lastRunAt: null,
-    lastError: null,
-  };
+  private pauseRequested = false;
 
   constructor(
     private readonly repository: ContentVerificationRepository,
@@ -70,14 +61,37 @@ export class ContentVerificationSchedulerService {
     private readonly appSettings: AppSettingsService,
   ) {}
 
-  getStatus(): ContentVerificationJobStatus {
-    return { ...this.status };
+  async getStatus(): Promise<ContentVerificationJobStatus> {
+    const counts = await this.repository.jobCounts();
+    const paused = this.pauseRequested || (await this.appSettings.getValue('content_verification_paused')) === 'true';
+    return {
+      ...counts, paused,
+      processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
+      status: this.running || counts.processing > 0 ? 'running' : this.verification.isAiConfigured() ? 'idle' : 'waiting_for_provider',
+    };
   }
 
-  private requeueCandidates(candidates: Array<{ fileId: number; format: string | null }>): void {
-    for (const candidate of candidates.reverse()) {
-      if (this.queuedFileIds.has(candidate.fileId)) this.pendingFileIds.unshift(candidate.fileId);
-    }
+  async pause(): Promise<ContentVerificationJobStatus> {
+    this.pauseRequested = true;
+    await this.appSettings.setValue('content_verification_paused', 'true');
+    return this.getStatus();
+  }
+
+  async resume(): Promise<ContentVerificationJobStatus> {
+    await this.appSettings.setValue('content_verification_paused', 'false');
+    this.pauseRequested = false;
+    return this.getStatus();
+  }
+
+  async cancel(): Promise<ContentVerificationJobStatus> {
+    await this.pause();
+    await this.repository.cancelJobs();
+    return this.getStatus();
+  }
+
+  async retry(): Promise<ContentVerificationJobStatus> {
+    await this.repository.retryJobs();
+    return this.resume();
   }
 
   async getSchedule(): Promise<ContentVerificationSchedule> {
@@ -91,109 +105,74 @@ export class ContentVerificationSchedulerService {
   }
 
   async updateSchedule(input: Partial<ContentVerificationSchedule>): Promise<ContentVerificationSchedule> {
-    const current = await this.getSchedule();
-    const next = normalizeSchedule({ ...current, ...input });
+    const next = normalizeSchedule({ ...(await this.getSchedule()), ...input });
     await this.appSettings.setValue(SETTINGS_KEY, JSON.stringify(next));
     return next;
   }
 
   async enqueueBooks(bookIds: number[]): Promise<void> {
-    if (!this.verification.isAiConfigured() || bookIds.length === 0) return;
+    if (bookIds.length === 0) return;
     try {
       const fileIds = await this.repository.listVerificationFileIdsForBooks([...new Set(bookIds)], this.transcription.isConfigured());
-      for (const fileId of fileIds) {
-        if (this.queuedFileIds.has(fileId)) continue;
-        this.queuedFileIds.add(fileId);
-        this.pendingFileIds.push(fileId);
-      }
-      // Deliberately do not start AI work here. Imports can happen at any hour.
+      await this.repository.enqueueJobs(fileIds);
     } catch (error) {
-      const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
-      this.logger.warn(`[content-verification.import] error="${message}" - imported files remain eligible for scheduled verification`);
+      this.logger.warn(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
     }
   }
 
-  startBatch(): ContentVerificationJobStatus {
-    if (!this.running) void this.runBatch(true);
+  async startBatch(): Promise<ContentVerificationJobStatus> {
+    if (!this.running) void this.runBatch(true).catch((error: unknown) => {
+      this.logger.error(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
+    });
     return this.getStatus();
   }
 
   @SystemCron('0 * * * * *')
   async runScheduledBatch(): Promise<void> {
-    const schedule = await this.getSchedule();
-    if (!schedule.enabled || !isWithinMaintenanceWindow(schedule)) return;
-    await this.runBatch(false, schedule);
+    await this.runBatch(false);
   }
 
-  async runBatch(manual = false, suppliedSchedule?: ContentVerificationSchedule): Promise<ContentVerificationJobStatus> {
+  async runBatch(manual = false): Promise<ContentVerificationJobStatus> {
     if (this.running) return this.getStatus();
-    if (!this.verification.isAiConfigured()) {
-      this.status = { ...this.status, status: 'waiting_for_provider' };
-      return this.getStatus();
-    }
-
-    const schedule = suppliedSchedule ?? (await this.getSchedule());
-    if (!manual && (!schedule.enabled || !isWithinMaintenanceWindow(schedule))) return this.getStatus();
-
     this.running = true;
-    this.status = { ...this.status, status: 'running', lastRunAt: new Date().toISOString(), lastError: null };
     try {
-      const queuedCandidates = this.pendingFileIds.splice(0, schedule.batchSize).map((fileId) => ({ fileId, format: null }));
-      const candidates =
-        queuedCandidates.length > 0
-          ? queuedCandidates
-          : await this.repository.listPendingCandidates(this.afterFileId, schedule.batchSize, this.transcription.isConfigured());
-
-      if (candidates.length === 0) {
-        this.afterFileId = 0;
-        this.status = { ...this.status, status: 'idle' };
-        return this.getStatus();
-      }
-
-      let processedInBatch = 0;
-      for (let index = 0; index < candidates.length; index++) {
-        const candidate = candidates[index];
-        if (!manual && (!schedule.enabled || !isWithinMaintenanceWindow(schedule))) {
-          if (queuedCandidates.length > 0) this.requeueCandidates(candidates.slice(index));
-          break;
-        }
-        if (processedInBatch > 0 && schedule.delaySeconds > 0) {
-          await delay(schedule.delaySeconds * 1000);
-          if (!manual && (!schedule.enabled || !isWithinMaintenanceWindow(schedule))) {
-            if (queuedCandidates.length > 0) this.requeueCandidates(candidates.slice(index));
-            break;
-          }
-        }
-
-        this.afterFileId = Math.max(this.afterFileId, candidate.fileId);
-        this.queuedFileIds.delete(candidate.fileId);
-        processedInBatch++;
+      if (!this.verification.isAiConfigured()) return await this.finishStatus();
+      const schedule = await this.getSchedule();
+      if (await this.shouldStop(manual)) return await this.finishStatus();
+      const includeAudio = this.transcription.isConfigured();
+      await this.repository.recoverJobs();
+      const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
+      await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
+      for (let i = 0; i < schedule.batchSize; i++) {
+        if (i > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
+        if (await this.shouldStop(manual)) break;
+        const job = await this.repository.claimJob(includeAudio);
+        if (!job) break;
         try {
-          const result = await this.verification.verifyFileForSystem(candidate.fileId);
-          this.status = {
-            ...this.status,
-            processed: this.status.processed + 1,
-            matches: this.status.matches + Number(result.status === 'match'),
-            mismatches: this.status.mismatches + Number(result.status === 'mismatch'),
-            inconclusive: this.status.inconclusive + Number(result.status === 'inconclusive'),
-          };
+          const result = await this.verification.verifyFileForSystem(job.file_id);
+          await this.repository.finishJob(job, result.status);
         } catch (error) {
-          const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
-          this.status = { ...this.status, processed: this.status.processed + 1, errors: this.status.errors + 1, lastError: message };
-          this.logger.warn(`[content-verification.background] fileId=${candidate.fileId} error="${message}" - candidate failed; continuing batch`);
+          const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
+          await this.repository.finishJob(job, 'error', message);
+          this.logger.warn(`[content-verification.background] fileId=${job.file_id} error="${message}"`);
         }
       }
-
-      this.status = { ...this.status, status: 'idle' };
-      return this.getStatus();
-    } catch (error) {
-      const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
-      this.status = { ...this.status, status: 'idle', lastError: message };
-      this.logger.error(`[content-verification.background] error="${message}" - batch failed`);
-      return this.getStatus();
     } finally {
       this.running = false;
     }
+    return this.getStatus();
+  }
+
+  private async finishStatus(): Promise<ContentVerificationJobStatus> {
+    this.running = false;
+    return this.getStatus();
+  }
+
+  private async shouldStop(manual: boolean): Promise<boolean> {
+    if (this.pauseRequested || (await this.appSettings.getValue('content_verification_paused')) === 'true') return true;
+    if (manual) return false;
+    const schedule = await this.getSchedule();
+    return !schedule.enabled || !isWithinMaintenanceWindow(schedule);
   }
 }
 

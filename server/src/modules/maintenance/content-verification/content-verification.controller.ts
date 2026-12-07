@@ -42,6 +42,30 @@ export class ContentVerificationController {
     return this.scheduler.startBatch();
   }
 
+  @Post('background/pause')
+  @RequirePermission(Permission.ManageLibraries)
+  pauseBackground() {
+    return this.scheduler.pause();
+  }
+
+  @Post('background/resume')
+  @RequirePermission(Permission.ManageLibraries)
+  resumeBackground() {
+    return this.scheduler.resume();
+  }
+
+  @Post('background/cancel')
+  @RequirePermission(Permission.ManageLibraries)
+  cancelBackground() {
+    return this.scheduler.cancel();
+  }
+
+  @Post('background/retry')
+  @RequirePermission(Permission.ManageLibraries)
+  retryBackground() {
+    return this.scheduler.retry();
+  }
+
   @Get()
   list(@Query() dto: ListContentVerificationDto, @CurrentUser() user: RequestUser) {
     return this.service.list(user, dto.page, dto.pageSize, dto.filter);

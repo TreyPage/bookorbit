@@ -482,6 +482,10 @@ export class ContentVerificationService {
    * middle, and last) without transcribing every chapter in a large unit.
    */
   async verifyStagedContent(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
+    return this.serializeVerification(() => this.verifyStagedContentUnlocked(input));
+  }
+
+  private async verifyStagedContentUnlocked(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
     const title = input.title.trim();
     if (!title) throw new BadRequestException('Book Dock metadata must have a title before content can be verified');
     const eligibleFiles = input.files.filter((file) => file.path && file.format);
@@ -534,6 +538,10 @@ export class ContentVerificationService {
   }
 
   async verifyFile(user: RequestUser, fileId: number) {
+    return this.serializeVerification(() => this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId)));
+  }
+
+  private async serializeVerification<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.verificationTail;
     let release!: () => void;
     this.verificationTail = new Promise<void>((resolve) => {
@@ -541,7 +549,7 @@ export class ContentVerificationService {
     });
     await previous;
     try {
-      return await this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId));
+      return await operation();
     } finally {
       release();
     }
