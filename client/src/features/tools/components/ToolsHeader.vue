@@ -31,7 +31,12 @@ const sections = computed<ToolSection[]>(() => {
     result.push({ label: t('tools.header.chapterHealth'), routeName: 'tools-chapter-health' })
   }
 
-  if (hasPermission('library_edit_metadata') || hasPermission('manage_libraries') || hasPermission('manage_app_settings') || hasPermission('library_download')) {
+  if (
+    hasPermission('library_edit_metadata') ||
+    hasPermission('manage_libraries') ||
+    hasPermission('manage_app_settings') ||
+    hasPermission('library_download')
+  ) {
     result.push({ label: t('tools.ai.title'), routeName: 'tools-ai' })
   }
   return result

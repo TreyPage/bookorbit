@@ -5,10 +5,26 @@ import { RouterLink } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import {
-  canSuggest, controlVerification, fetchIdentityEvidence, fetchMetadataHealth, fetchMetadataSuggestions, fetchProviderHealth,
-  fetchVerificationQueue, fetchVerificationSchedule, metadataIssues, parseChapterPoints, previewChapters,
-  type ChapterCandidate, type IdentityEvidence, type MetadataHealthRow, type MetadataIssue, type ProviderHealth, type Suggestions,
-  type VerificationAction, type VerificationQueue, type VerificationSchedule,
+  canSuggest,
+  controlVerification,
+  fetchIdentityEvidence,
+  fetchMetadataHealth,
+  fetchMetadataSuggestions,
+  fetchProviderHealth,
+  fetchVerificationQueue,
+  fetchVerificationSchedule,
+  metadataIssues,
+  parseChapterPoints,
+  previewChapters,
+  type ChapterCandidate,
+  type IdentityEvidence,
+  type MetadataHealthRow,
+  type MetadataIssue,
+  type ProviderHealth,
+  type Suggestions,
+  type VerificationAction,
+  type VerificationQueue,
+  type VerificationSchedule,
 } from '@/features/tools/api/ai-tools'
 import ContentVerificationPanel from '../../library-integrity/components/ContentVerificationPanel.vue'
 
@@ -74,7 +90,9 @@ async function diagnostics() {
   }
 }
 function providerLabel(provider: ProviderHealth) {
-  return t('tools.ai.' + (!provider.configured ? 'notConfigured' : provider.healthy === null ? 'unknown' : provider.healthy ? 'healthy' : 'unhealthy'))
+  return t(
+    'tools.ai.' + (!provider.configured ? 'notConfigured' : provider.healthy === null ? 'unknown' : provider.healthy ? 'healthy' : 'unhealthy'),
+  )
 }
 async function action(next: VerificationAction) {
   if (next === 'cancel' && !window.confirm(t('tools.ai.confirmControl', { action: t('tools.ai.cancel') }))) return
@@ -196,12 +214,16 @@ onUnmounted(stop)
       <p v-if="queueError" role="alert" class="text-sm text-destructive">{{ t('tools.ai.error') }}</p>
       <template v-if="queue">
         <p>{{ queue.paused ? t('tools.ai.paused') : t('tools.ai.verificationState', { status: queue.status }) }}</p>
-        <p class="text-sm">{{ t('tools.ai.counts', { processed: queue.processed, queued: queue.queued, processing: queue.processing, pending: queue.pending }) }}</p>
+        <p class="text-sm">
+          {{ t('tools.ai.counts', { processed: queue.processed, queued: queue.queued, processing: queue.processing, pending: queue.pending }) }}
+        </p>
         <progress class="w-full" :max="Math.max(1, queue.total)" :value="queue.processed" />
         <p v-if="queue.lastError" class="text-sm text-destructive">{{ queue.lastError }}</p>
         <div v-if="canControl" class="flex flex-wrap gap-2">
           <Button size="sm" :disabled="queueBusy || queue.status !== 'idle' || queue.paused" @click="action('run')">{{ t('tools.ai.run') }}</Button>
-          <Button size="sm" variant="outline" :disabled="queueBusy" @click="action(queue.paused ? 'resume' : 'pause')">{{ t(queue.paused ? 'tools.ai.resume' : 'tools.ai.pause') }}</Button>
+          <Button size="sm" variant="outline" :disabled="queueBusy" @click="action(queue.paused ? 'resume' : 'pause')">{{
+            t(queue.paused ? 'tools.ai.resume' : 'tools.ai.pause')
+          }}</Button>
           <Button size="sm" variant="outline" :disabled="queueBusy || !queue.errors" @click="action('retry')">{{ t('tools.ai.retry') }}</Button>
           <Button size="sm" variant="outline" :disabled="queueBusy || !queue.queued" @click="action('cancel')">{{ t('tools.ai.cancel') }}</Button>
         </div>
@@ -212,15 +234,30 @@ onUnmounted(stop)
         <p>{{ t('tools.ai.aiProvider') }}: {{ providerLabel(providers.ai) }}</p>
         <p>{{ t('tools.ai.transcription') }}: {{ providerLabel(providers.transcription) }}</p>
       </div>
-      <p v-if="schedule" class="text-sm">{{ schedule.enabled ? t('tools.ai.schedule', { start: schedule.startTime, end: schedule.endTime, batch: schedule.batchSize }) : t('tools.ai.scheduleOff') }}</p>
+      <p v-if="schedule" class="text-sm">
+        {{
+          schedule.enabled
+            ? t('tools.ai.schedule', { start: schedule.startTime, end: schedule.endTime, batch: schedule.batchSize })
+            : t('tools.ai.scheduleOff')
+        }}
+      </p>
     </section>
     <Button v-if="canReview" variant="outline" @click="showReview = !showReview">{{ t('tools.ai.review') }}</Button>
     <ContentVerificationPanel v-if="canReview && showReview" :can-edit="canEdit" :can-correct="canCorrect" :can-start="false" :can-monitor="false" />
     <section v-if="canEdit" class="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 class="font-semibold">{{ t('tools.ai.metadata') }}</h2>
       <div class="flex flex-wrap items-center gap-2">
-        <label class="text-sm">{{ t('tools.ai.issue') }}
-          <select v-model="issue" :disabled="listBusy" class="rounded border border-input bg-background p-2" @change="page = 1; loadMetadata()">
+        <label class="text-sm"
+          >{{ t('tools.ai.issue') }}
+          <select
+            v-model="issue"
+            :disabled="listBusy"
+            class="rounded border border-input bg-background p-2"
+            @change="
+              page = 1
+              loadMetadata()
+            "
+          >
             <option value="all">{{ t('tools.ai.all') }}</option>
             <option v-for="key in metadataIssues" :key="key" :value="key">{{ t('tools.ai.' + key) }}</option>
           </select>
@@ -231,56 +268,122 @@ onUnmounted(stop)
       <p v-if="listBusy">{{ t('tools.ai.loading') }}</p>
       <p v-else-if="!rows.length">{{ t('tools.ai.metadataEmpty') }}</p>
       <article v-for="row in rows" :key="row.bookId" class="space-y-2 border-t border-border pt-3">
-        <RouterLink :to="{ name: 'book-detail', params: { bookId: row.bookId } }" class="font-medium underline">{{ row.title || t('tools.ai.noTitle') }}</RouterLink>
+        <RouterLink :to="{ name: 'book-detail', params: { bookId: row.bookId } }" class="font-medium underline">{{
+          row.title || t('tools.ai.noTitle')
+        }}</RouterLink>
         <p class="text-xs text-muted-foreground">{{ row.authors.join(', ') }}</p>
-        <p class="text-xs">{{ metadataIssues.filter(key => row[key]).map(key => t('tools.ai.' + key)).join(' · ') }}</p>
+        <p class="text-xs">
+          {{
+            metadataIssues
+              .filter((key) => row[key])
+              .map((key) => t('tools.ai.' + key))
+              .join(' · ')
+          }}
+        </p>
         <div class="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" :disabled="detailBusy || listBusy" @click="openEvidence(row.bookId)">{{ t('tools.ai.evidence') }}</Button>
-          <Button size="sm" variant="outline" :disabled="chapterBusy" @click="bookId = row.bookId; chapterResults = null">{{ t('tools.ai.chapterAssist') }}</Button>
+          <Button size="sm" variant="outline" :disabled="detailBusy || listBusy" @click="openEvidence(row.bookId)">{{
+            t('tools.ai.evidence')
+          }}</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="chapterBusy"
+            @click="
+              bookId = row.bookId
+              chapterResults = null
+            "
+            >{{ t('tools.ai.chapterAssist') }}</Button
+          >
         </div>
         <div v-if="selectedBook === row.bookId" class="space-y-2 rounded bg-muted/40 p-3 text-sm">
           <p v-if="detailBusy">{{ t('tools.ai.loading') }}</p>
           <p v-if="evidence?.length === 0">{{ t('tools.ai.noEvidence') }}</p>
           <div v-for="entry in evidence" :key="entry.fileId" class="border-b border-border pb-2">
-            <p>{{ entry.format }} · {{ entry.status }} · {{ entry.stale ? t('tools.ai.staleVerification') : Math.round((entry.confidence ?? 0) * 100) + '%' }}</p>
+            <p>
+              {{ entry.format }} · {{ entry.status }} ·
+              {{ entry.stale ? t('tools.ai.staleVerification') : Math.round((entry.confidence ?? 0) * 100) + '%' }}
+            </p>
             <p>{{ entry.detectedTitle }} — {{ entry.detectedAuthor }}</p>
-            <Button size="sm" variant="outline" :disabled="detailBusy || !canSuggest(entry)" @click="findSuggestions(entry.fileId)">{{ t('tools.ai.suggestions') }}</Button>
+            <Button size="sm" variant="outline" :disabled="detailBusy || !canSuggest(entry)" @click="findSuggestions(entry.fileId)">{{
+              t('tools.ai.suggestions')
+            }}</Button>
           </div>
           <div v-if="suggestions" class="space-y-2">
             <p>{{ t('tools.ai.reviewOnly') }}</p>
             <h3 class="font-semibold">{{ t('tools.ai.localMatches') }}</h3>
-            <p v-for="match in suggestions.localMatches" :key="match.bookId"><RouterLink class="underline" :to="{ name: 'book-detail', params: { bookId: match.bookId } }">{{ match.title }}</RouterLink> · {{ match.authors.join(', ') }}</p>
+            <p v-for="match in suggestions.localMatches" :key="match.bookId">
+              <RouterLink class="underline" :to="{ name: 'book-detail', params: { bookId: match.bookId } }">{{ match.title }}</RouterLink> ·
+              {{ match.authors.join(', ') }}
+            </p>
             <h3 class="font-semibold">{{ t('tools.ai.providerCandidates') }}</h3>
-            <p v-for="candidate in suggestions.providerCandidates" :key="candidate.provider + ':' + candidate.providerId">{{ candidate.title }} — {{ candidate.authors?.join(', ') }} · {{ candidate.provider }}</p>
+            <p v-for="candidate in suggestions.providerCandidates" :key="candidate.provider + ':' + candidate.providerId">
+              {{ candidate.title }} — {{ candidate.authors?.join(', ') }} · {{ candidate.provider }}
+            </p>
             <h3 class="font-semibold">{{ t('tools.ai.seriesSuggestions') }}</h3>
-            <p v-for="series in suggestions.seriesSuggestions" :key="series.name + ':' + series.position">{{ series.name }} · {{ series.position }} · {{ series.providers.join(', ') }}</p>
+            <p v-for="series in suggestions.seriesSuggestions" :key="series.name + ':' + series.position">
+              {{ series.name }} · {{ series.position }} · {{ series.providers.join(', ') }}
+            </p>
           </div>
         </div>
       </article>
       <div class="flex items-center gap-2">
-        <Button size="sm" variant="outline" :disabled="page <= 1 || listBusy" @click="page--; loadMetadata()">{{ t('tools.ai.previous') }}</Button>
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="page <= 1 || listBusy"
+          @click="
+            page--
+            loadMetadata()
+          "
+          >{{ t('tools.ai.previous') }}</Button
+        >
         <span>{{ t('tools.ai.page', { page }) }}</span>
-        <Button size="sm" variant="outline" :disabled="page * 20 >= total || listBusy" @click="page++; loadMetadata()">{{ t('tools.ai.next') }}</Button>
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="page * 20 >= total || listBusy"
+          @click="
+            page++
+            loadMetadata()
+          "
+          >{{ t('tools.ai.next') }}</Button
+        >
       </div>
     </section>
     <section v-if="canEdit" class="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 class="font-semibold">{{ t('tools.ai.chapterAssist') }}</h2>
       <p class="text-sm">{{ t('tools.ai.reviewRequired') }}</p>
       <form class="space-y-2" @submit.prevent="assist">
-        <label class="block text-sm">{{ t('tools.ai.bookId') }} <input v-model.number="bookId" type="number" min="1" :disabled="chapterBusy" class="rounded border border-input bg-background p-2" /></label>
-        <label class="block text-sm">{{ t('tools.ai.points') }} <input v-model="points" :disabled="chapterBusy" class="rounded border border-input bg-background p-2" /></label>
-        <label class="flex items-center gap-2 text-sm"><input v-model="discover" type="checkbox" :disabled="chapterBusy" />{{ t('tools.ai.discover') }}</label>
+        <label class="block text-sm"
+          >{{ t('tools.ai.bookId') }}
+          <input v-model.number="bookId" type="number" min="1" :disabled="chapterBusy" class="rounded border border-input bg-background p-2"
+        /></label>
+        <label class="block text-sm"
+          >{{ t('tools.ai.points') }} <input v-model="points" :disabled="chapterBusy" class="rounded border border-input bg-background p-2"
+        /></label>
+        <label class="flex items-center gap-2 text-sm"
+          ><input v-model="discover" type="checkbox" :disabled="chapterBusy" />{{ t('tools.ai.discover') }}</label
+        >
         <Button size="sm" type="submit" :disabled="chapterBusy">{{ t(chapterBusy ? 'tools.ai.loading' : 'tools.ai.preview') }}</Button>
         <Button v-if="chapterBusy" size="sm" variant="outline" type="button" @click="chapterAbort?.abort()">{{ t('common.cancel') }}</Button>
       </form>
       <p v-if="chapterError" role="alert" class="text-destructive">{{ chapterError }}</p>
       <p v-if="chapterResults?.length === 0">{{ t('tools.ai.empty') }}</p>
-      <article v-for="candidate in chapterResults" :key="candidate.pointMs + ':' + candidate.sampleStartMs" class="border-t border-border pt-2 text-sm">
+      <article
+        v-for="candidate in chapterResults"
+        :key="candidate.pointMs + ':' + candidate.sampleStartMs"
+        class="border-t border-border pt-2 text-sm"
+      >
         <p>{{ candidate.title || t('tools.ai.noHeading') }}</p>
         <p>{{ t('tools.ai.sample', { start: candidate.sampleStartMs / 1000, end: candidate.sampleEndMs / 1000 }) }}</p>
         <p>{{ candidate.evidence }}</p>
       </article>
-      <RouterLink v-if="chapterResults && chapterResultBookId" :to="{ name: 'book-detail', params: { bookId: chapterResultBookId }, query: { tab: 'chapters' } }" class="text-sm underline">{{ t('tools.ai.openBook') }}</RouterLink>
+      <RouterLink
+        v-if="chapterResults && chapterResultBookId"
+        :to="{ name: 'book-detail', params: { bookId: chapterResultBookId }, query: { tab: 'chapters' } }"
+        class="text-sm underline"
+        >{{ t('tools.ai.openBook') }}</RouterLink
+      >
     </section>
   </div>
 </template>

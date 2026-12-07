@@ -26,7 +26,10 @@ import {
 
 const { t } = useI18n()
 const props = withDefaults(defineProps<{ canEdit?: boolean; canCorrect?: boolean; canStart?: boolean; canMonitor?: boolean }>(), {
-  canEdit: true, canCorrect: true, canStart: true, canMonitor: true,
+  canEdit: true,
+  canCorrect: true,
+  canStart: true,
+  canMonitor: true,
 })
 const historyFileId = ref<number | null>(null)
 const history = ref<VerificationHistoryRecord[]>([])
@@ -452,7 +455,9 @@ onUnmounted(() => {
           <div v-if="historyFileId === item.fileId" class="space-y-1 text-xs">
             <p v-if="historyBusy">{{ t('tools.ai.loading') }}</p>
             <p v-else-if="!history.length">{{ t('tools.ai.empty') }}</p>
-            <p v-for="(record, index) in history" :key="index">{{ record.recordedAt }} · {{ record.snapshot.status }} · {{ record.snapshot.explanation }}</p>
+            <p v-for="(record, index) in history" :key="index">
+              {{ record.recordedAt }} · {{ record.snapshot.status }} · {{ record.snapshot.explanation }}
+            </p>
           </div>
           <details v-if="item.evidence?.length" class="pt-1 text-xs">
             <summary class="cursor-pointer text-muted-foreground">

@@ -9,7 +9,16 @@ describe('AI tools helpers', () => {
     expect(parseChapterPoints('-1')).toBeNull()
   })
   it('never suggests using stale or rejected evidence', () => {
-    const evidence = { fileId: 1, format: 'epub', status: 'match', detectedTitle: 'Dune', detectedAuthor: 'Frank Herbert', confidence: 0.95, reviewStatus: null, stale: false }
+    const evidence = {
+      fileId: 1,
+      format: 'epub',
+      status: 'match',
+      detectedTitle: 'Dune',
+      detectedAuthor: 'Frank Herbert',
+      confidence: 0.95,
+      reviewStatus: null,
+      stale: false,
+    }
     expect(canSuggest(evidence)).toBe(true)
     expect(canSuggest({ ...evidence, stale: true })).toBe(false)
     expect(canSuggest({ ...evidence, reviewStatus: 'false_positive' })).toBe(false)
