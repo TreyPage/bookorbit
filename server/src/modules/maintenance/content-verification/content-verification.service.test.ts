@@ -674,6 +674,23 @@ describe('ContentVerificationService', () => {
     expect(result.status).toBe('inconclusive');
   });
 
+  it('rejects structurally broken staged EPUBs without invoking AI', async () => {
+    vi.mocked(extractEpubContentEvidence).mockResolvedValueOnce({
+      documents: [],
+      truncated: false,
+      integrityIssues: ['EPUB reading order references a missing archive document'],
+    });
+    const result = await service.verifyStagedContent({
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      files: [{ path: '/dock/dune.epub', format: 'epub', label: 'dune.epub' }],
+    });
+
+    expect(result.status).toBe('mismatch');
+    expect(result.explanation).toContain('structural integrity');
+    expect(ai.compare).not.toHaveBeenCalled();
+  });
+
   it('verifies EPUB evidence and stores a result without changing book metadata', async () => {
     const result = await service.verifyFile({ id: 10 } as never, 7);
 

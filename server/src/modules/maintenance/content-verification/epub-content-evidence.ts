@@ -28,6 +28,7 @@ export interface EpubContentEvidence {
 export interface EpubContentInspection {
   documents: EpubContentEvidence[];
   truncated: boolean;
+  integrityIssues?: string[];
 }
 
 /**
@@ -73,6 +74,20 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
 
   const opfDirectory = opfPath.slice(0, Math.max(0, opfPath.lastIndexOf('/') + 1));
   const itemRefs = toRecordArray(spine['itemref']);
+  const integrityIssues: string[] = [];
+  if (itemRefs.length === 0) integrityIssues.push('EPUB reading order is empty');
+  const archivePaths = new Set(zip.files.map((file) => file.path.replace(/^\//, '')));
+  for (const ref of itemRefs) {
+    const id = ref['@_idref'];
+    const item = typeof id === 'string' ? manifestItems.get(id) : undefined;
+    if (!item) {
+      if (integrityIssues.length < 10) integrityIssues.push('EPUB reading order references an absent manifest item');
+      continue;
+    }
+    if (!archivePaths.has(opfDirectory + item.href) && !findInZip(zip, item.href, opfDirectory)) {
+      if (integrityIssues.length < 10) integrityIssues.push('EPUB reading order references a missing archive document');
+    }
+  }
   const documents: EpubContentEvidence[] = [];
   let totalChars = 0;
   let truncated = false;
@@ -132,5 +147,5 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
     });
   }
 
-  return { documents, truncated };
+  return { documents, truncated, ...(integrityIssues.length ? { integrityIssues } : {}) };
 }

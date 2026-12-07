@@ -625,7 +625,7 @@ export class ContentVerificationService {
   private async stagedFingerprint(input: StagedVerificationInput): Promise<string> {
     const fingerprint = createHash('sha256').update(
       JSON.stringify([
-        'staged-v2',
+        'staged-v3',
         input.title.trim(),
         input.authors,
         this.config.get('contentVerification.aiModel'),
@@ -657,6 +657,19 @@ export class ContentVerificationService {
     > = [];
     for (const file of ebooks) {
       const inspection = await extractEpubContentEvidence(file.path);
+      if (inspection.integrityIssues?.length) {
+        results.push({
+          status: 'mismatch',
+          source: 'ebook',
+          detectedTitle: null,
+          detectedAuthor: null,
+          confidence: 1,
+          explanation: 'EPUB structural integrity check failed.',
+          evidence: inspection.integrityIssues.map((text) => ({ label: 'EPUB integrity', text })),
+          models: [],
+        });
+        continue;
+      }
       const evidence = inspection.documents.map((document) => ({
         label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
         text: document.text,
