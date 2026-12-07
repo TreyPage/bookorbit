@@ -3,7 +3,7 @@ import { ContentVerificationSchedulerService } from './content-verification-sche
 describe('ContentVerificationSchedulerService', () => {
   function setup() {
     const values = new Map<string, string>([['content_verification_schedule', JSON.stringify({ enabled: true, startTime: '01:00', endTime: '06:00', batchSize: 2, delaySeconds: 0 })]]);
-    const settings = { getValue: vi.fn(async (key: string) => values.get(key)), setValue: vi.fn(async (key: string, value: string) => { values.set(key, value); }) };
+    const settings = { getValue: vi.fn((key: string) => Promise.resolve(values.get(key))), setValue: vi.fn((key: string, value: string) => { values.set(key, value); return Promise.resolve(); }) };
     const job = { file_id: 7, attempts: 1, claim_token: 'token' };
     const repo = {
       listPendingCandidates: vi.fn().mockResolvedValue([{ fileId: 7 }]),

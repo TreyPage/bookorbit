@@ -133,14 +133,14 @@ function enforceBibliographicIdentity(input: ContentVerificationInput, compariso
     return inconclusive('The detected author is unsupported by the supplied evidence.');
   }
   if (!sameBibliographicTitle(input.expectedTitle, title)) {
-    return { ...comparison, status: 'mismatch', explanation: `Detected title "${title}" differs from expected title "${input.expectedTitle}".` };
+    return { ...comparison, status: 'mismatch', explanation: `Bibliographic identity mismatch: detected title "${title}" differs from expected title "${input.expectedTitle}".` };
   }
   if (!author || input.expectedAuthors.length === 0) {
     return inconclusive('A title alone is insufficient to establish bibliographic identity.');
   }
   const authorMatches = input.expectedAuthors.some((expected) => sameAuthor(expected, author) || sameAuthorWithMinorTypo(expected, author));
   if (!authorMatches) {
-    return { ...comparison, status: 'mismatch', explanation: 'The detected author differs from the expected author(s).' };
+    return { ...comparison, status: 'mismatch', explanation: 'Bibliographic identity mismatch: the detected author differs from the expected author(s).' };
   }
   return { ...comparison, status: 'match', explanation: 'The extracted title and author agree with the expected identity.' };
 }

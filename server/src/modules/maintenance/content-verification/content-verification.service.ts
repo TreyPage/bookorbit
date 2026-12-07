@@ -12,7 +12,7 @@ import { computeFileHash } from '../../../common/utils/file-hash.utils';
 import { FileWriteService } from '../../file-write/file-write.service';
 import { LibraryService } from '../../library/library.service';
 import { AudiobookOpeningTranscriptionService, EmptyAudioSampleError } from './audiobook-opening-transcription.service';
-import { ContentVerificationAiService } from './content-verification-ai.service';
+import { ContentVerificationAiService, type ContentVerificationComparison } from './content-verification-ai.service';
 import { extractEpubContentEvidence } from './epub-content-evidence';
 import { ContentVerificationRepository } from './content-verification.repository';
 
@@ -583,7 +583,7 @@ export class ContentVerificationService {
     const ebooks = input.files.filter((file) => extname(file.path).toLowerCase() === '.epub');
     const audio = input.files.filter((file) => AUDIO_EXTENSIONS.has(extname(file.path).toLowerCase()));
     const unsupported = input.files.length - ebooks.length - audio.length;
-    const results = [];
+    const results: Array<Omit<ContentVerificationComparison, 'evidence'> & { source: 'ebook' | 'audiobook'; evidence: Array<{ label: string; text: string }>; models: string[] }> = [];
     for (const file of ebooks) {
       const inspection = await extractEpubContentEvidence(file.path);
       const evidence = inspection.documents.map((document) => ({
@@ -619,7 +619,7 @@ export class ContentVerificationService {
     const sampled = parts.length <= 3 ? parts : [parts[0]!, parts[Math.floor((parts.length - 1) / 2)]!, parts[parts.length - 1]!];
     const allEvidence: Array<{ label: string; text: string }> = [];
     const models: string[] = [];
-    const comparisons = [];
+    const comparisons: ContentVerificationComparison[] = [];
     for (const [index, part] of sampled.entries()) {
       const evidence: Array<{ label: string; text: string }> = [];
       const offsets = index === 0 ? [0, 30, 60, 90] : [0];
