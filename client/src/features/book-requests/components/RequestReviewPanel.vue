@@ -13,9 +13,10 @@ const props = defineProps<{
   coverUrl?: string | null
   canManage: boolean
   busy: boolean
+  canReplace?: boolean
 }>()
 
-const emit = defineEmits<{ file: []; discard: [] }>()
+const emit = defineEmits<{ file: []; discard: []; replace: [] }>()
 
 const { t } = useI18n()
 
@@ -240,6 +241,9 @@ function handleDiscard() {
           <Button variant="destructive-outline" :disabled="props.busy" @click="handleDiscard">
             <Trash2 :size="15" aria-hidden="true" />
             {{ t('bookRequests.review.discard') }}
+          </Button>
+          <Button v-if="props.canReplace" variant="destructive-outline" :disabled="props.busy" @click="emit('replace')">
+            {{ t('bookRequests.review.discardAndReplace') }}
           </Button>
           <RouterLink
             :to="{ name: 'book-dock' }"

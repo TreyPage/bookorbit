@@ -79,6 +79,17 @@ describe('RequestReviewPanel', () => {
     expect(wrapper.emitted('discard')).toBeUndefined()
   })
 
+  it('offers replacement only when explicitly permitted', async () => {
+    const wrapper = render()
+    expect(wrapper.text()).not.toContain('Discard and replace')
+    await wrapper.setProps({ canReplace: true })
+    const button = wrapper.findAll('button').find((item) => item.text() === 'Discard and replace')
+    expect(button).toBeDefined()
+    await button?.trigger('click')
+    expect(wrapper.emitted('replace')).toHaveLength(1)
+    expect(wrapper.emitted('discard')).toBeUndefined()
+  })
+
   it('lists what landed with its size', () => {
     const text = render().text()
 
