@@ -35,6 +35,26 @@ describe('extractEpubContentEvidence', () => {
     });
   });
 
+  it('prioritizes a copyright page beyond the initial spine window', async () => {
+    const container = '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>';
+    const items = Array.from({ length: 30 }, (_, index) => '<itemref idref="chapter' + index + '"/>').join('');
+    const opf =
+      '<package><manifest><item id="copyright" href="copyright.xhtml" media-type="application/xhtml+xml"/></manifest><spine>' +
+      items +
+      '<itemref idref="copyright"/></spine></package>';
+    openFile.mockResolvedValue({
+      files: [
+        zipFile('META-INF/container.xml', container),
+        zipFile('book.opf', opf),
+        zipFile('copyright.xhtml', '<html><body>Copyright Jane Author</body></html>'),
+      ],
+    });
+
+    const result = await extractEpubContentEvidence('/books/example.epub');
+    expect(result.documents[0]).toMatchObject({ path: 'copyright.xhtml', likelyTitlePage: true });
+    expect(result.truncated).toBe(true);
+  });
+
   it('rejects archives without a container document', async () => {
     openFile.mockResolvedValue({ files: [] });
     await expect(extractEpubContentEvidence('/books/broken.epub')).rejects.toThrow('EPUB container.xml is missing');

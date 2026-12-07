@@ -77,17 +77,16 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
   let totalChars = 0;
   let truncated = false;
 
-  const prioritizedRefs = itemRefs
-    .slice(0, MAX_SPINE_ITEMS)
-    .map((itemRef, index) => ({ itemRef, index }))
-    .sort((a, b) => {
-      const rank = (ref: typeof a) => {
-        const id = ref.itemRef['@_idref'];
-        const href = typeof id === 'string' ? (manifestItems.get(id)?.href ?? '') : '';
-        return /title|copyright|frontmatter|half.?title/i.test(href) ? 0 : 1;
-      };
-      return rank(a) - rank(b) || a.index - b.index;
-    });
+  const isIdentityPage = (itemRef: (typeof itemRefs)[number]) => {
+    const id = itemRef['@_idref'];
+    const href = typeof id === 'string' ? (manifestItems.get(id)?.href ?? '') : '';
+    return /title|copyright|frontmatter|half.?title|colophon/i.test(href);
+  };
+  const indexedRefs = itemRefs.map((itemRef, index) => ({ itemRef, index }));
+  const prioritizedRefs = indexedRefs
+    .filter(({ itemRef, index }) => index < MAX_SPINE_ITEMS || isIdentityPage(itemRef))
+    .sort((a, b) => Number(isIdentityPage(b.itemRef)) - Number(isIdentityPage(a.itemRef)) || a.index - b.index)
+    .slice(0, MAX_SPINE_ITEMS);
   if (itemRefs.length > MAX_SPINE_ITEMS) truncated = true;
   for (const { itemRef } of prioritizedRefs) {
     if (documents.length >= MAX_DOCUMENTS || totalChars >= MAX_TOTAL_TEXT_CHARS) {
@@ -128,7 +127,7 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
       path: file.path,
       text,
       likelyTitlePage:
-        /title|cover|frontmatter|copyright|half.?title/i.test(file.path) ||
+        /title|cover|frontmatter|copyright|half.?title|colophon/i.test(file.path) ||
         /\b(all rights reserved|published by|copyright|by [A-Z])/i.test(text.slice(0, 1500)),
     });
   }
