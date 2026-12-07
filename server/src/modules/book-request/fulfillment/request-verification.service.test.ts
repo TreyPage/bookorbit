@@ -226,7 +226,7 @@ describe('RequestVerificationService against the configured threshold', () => {
       await new Promise((resolve) => setImmediate(resolve));
     };
 
-    return { ingest, finalizeService, downloads, requests, notifier, fulfillment, dock };
+    return { ingest, finalizeService, downloads, requests, notifier, fulfillment, dock, dockRepo, settings };
   }
 
   it('holds a metadata match when AI content verification reports a mismatch', async () => {
@@ -239,6 +239,23 @@ describe('RequestVerificationService against the configured threshold', () => {
       expect.objectContaining({ id: 7 }),
       'AI content verification: mismatch',
     );
+  });
+
+  it('automatically retries a confirmed mismatch while preserving protected staged files', async () => {
+    const { ingest, dock, dockRepo, settings, fulfillment, finalizeService } = makeService(70);
+    settings.get.mockResolvedValue({ verificationEnabled: true, verificationThreshold: 70, autoRetryEnabled: true, autoGrabEnabled: true } as never);
+    dockRepo.findById.mockResolvedValue({
+      id: 100,
+      fetchedMetadata: metadata({ authors: ['F. Herbert'] }),
+      embeddedMetadata: null,
+      autoFinalizeSuppressed: true,
+    } as never);
+    dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
+    dock.getRequestContentVerification.mockResolvedValueOnce({ status: 'mismatch', confidence: 0.99 });
+    await ingest();
+    expect(fulfillment.failDownload).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Quarantined import'), true);
+    expect(dock.discardFile).not.toHaveBeenCalled();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
   });
 
   it('files the book when its score clears the configured threshold', async () => {
