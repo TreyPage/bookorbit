@@ -167,7 +167,7 @@ describe('RequestVerificationService against the configured threshold', () => {
     const dockRepo = {
       findById: vi.fn().mockResolvedValue({ id: 100, fetchedMetadata: metadata({ authors: ['F. Herbert'] }), embeddedMetadata: null }),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined) };
+    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
     const finalizeService = { finalizeManagedFile: vi.fn().mockResolvedValue({ success: true, bookId: 55 }) };
     const downloads = {
       findByBookDockFileId: vi.fn().mockResolvedValue({
@@ -222,8 +222,20 @@ describe('RequestVerificationService against the configured threshold', () => {
       await new Promise((resolve) => setImmediate(resolve));
     };
 
-    return { ingest, finalizeService, downloads, requests, notifier, fulfillment };
+    return { ingest, finalizeService, downloads, requests, notifier, fulfillment, dock };
   }
+
+  it('holds a metadata match when AI content verification reports a mismatch', async () => {
+    const { ingest, finalizeService, fulfillment, dock } = makeService(70);
+    dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
+    await ingest();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: 7 }),
+      'AI content verification: mismatch',
+    );
+  });
 
   it('files the book when its score clears the configured threshold', async () => {
     const { ingest, finalizeService, requests } = makeService(70);
@@ -397,7 +409,7 @@ describe('RequestVerificationService review surface', () => {
       ),
       findUnitFiles: vi.fn().mockResolvedValue(overrides.unitFiles ?? []),
     };
-    const dock = { discardFile: vi.fn().mockResolvedValue(undefined) };
+    const dock = { discardFile: vi.fn().mockResolvedValue(undefined), verifyForRequest: vi.fn().mockResolvedValue(null) };
     const finalizeService = {
       finalizeManagedFile: vi.fn().mockResolvedValue(overrides.finalizeResult ?? { success: true, bookId: 55 }),
     };

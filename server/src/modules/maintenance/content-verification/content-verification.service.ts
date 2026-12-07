@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'node:crypto';
-import { constants as fsConstants } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants as fsConstants, createReadStream } from 'node:fs';
 import { access, copyFile, link, mkdir, realpath, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -11,13 +11,54 @@ import { SelfWriteRegistry } from '../../../common/services/self-write-registry.
 import { computeFileHash } from '../../../common/utils/file-hash.utils';
 import { FileWriteService } from '../../file-write/file-write.service';
 import { LibraryService } from '../../library/library.service';
-import { AudiobookOpeningTranscriptionService } from './audiobook-opening-transcription.service';
-import { ContentVerificationAiService } from './content-verification-ai.service';
+import { AudiobookOpeningTranscriptionService, EmptyAudioSampleError } from './audiobook-opening-transcription.service';
+import { ContentVerificationAiService, type ContentVerificationComparison } from './content-verification-ai.service';
 import { extractEpubContentEvidence } from './epub-content-evidence';
 import { ContentVerificationRepository } from './content-verification.repository';
 
 const MIN_VERIFICATION_CONFIDENCE = 0.85;
 const AUDIO_EXTENSIONS = new Set(['.m4b', '.m4a', '.mp3', '.aac', '.flac', '.ogg', '.opus', '.wav']);
+
+export type StagedVerificationPolicy = 'metadata' | 'advisory' | 'required';
+export interface StagedVerificationInput {
+  title: string;
+  authors: string[];
+  files: Array<{ path: string; format: string; label: string }>;
+  dockFileId?: number;
+}
+export interface StagedVerificationResult {
+  status: 'match' | 'mismatch' | 'inconclusive';
+  source: 'ebook' | 'audiobook';
+  expectedTitle: string;
+  expectedAuthors: string[];
+  detectedTitle: string | null;
+  detectedAuthor: string | null;
+  confidence: number;
+  explanation: string;
+  evidence: Array<{ label: string; text: string }>;
+  model: string;
+  verifiedAt: string;
+  persisted: boolean;
+  formats: Array<{
+    source: 'ebook' | 'audiobook';
+    status: 'match' | 'mismatch' | 'inconclusive';
+    detectedTitle: string | null;
+    detectedAuthor: string | null;
+  }>;
+}
+
+export function stagedContentFiles(
+  row: { absolutePath: string; format: string | null; fileName: string },
+  unitFiles: Array<{ absolutePath: string; format: string | null; fileName: string; role: string }>,
+) {
+  const files = unitFiles
+    .filter((file) => file.role === 'content')
+    .map((file) => ({ path: file.absolutePath, format: file.format ?? '', label: file.fileName }));
+  if (row.format && !files.some((file) => file.path === row.absolutePath)) {
+    files.unshift({ path: row.absolutePath, format: row.format, label: row.fileName });
+  }
+  return files;
+}
 
 @Injectable()
 export class ContentVerificationService {
@@ -43,14 +84,30 @@ export class ContentVerificationService {
     return this.transcription.isConfigured();
   }
 
+  async providerHealth() {
+    const [ai, transcription] = await Promise.all([this.ai.health(), this.transcription.health()]);
+    return { ai, transcription };
+  }
+
+  async getHistory(user: RequestUser, fileId: number) {
+    await this.getAccessibleFile(user, fileId);
+    return this.repository.verificationHistory(fileId);
+  }
+
   async verifyFileForSystem(fileId: number) {
     const user = { id: 0, isSuperuser: true } as RequestUser;
-    return this.verifyFile(user, fileId);
+    return this.verifyFile(user, fileId, false);
   }
 
   async list(user: RequestUser, page = 1, pageSize = 50, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all') {
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    const result = await this.repository.listCandidates(libraryIds, (page - 1) * pageSize, pageSize, filter);
+    const result = await this.repository.listCandidates(
+      libraryIds,
+      (page - 1) * pageSize,
+      pageSize,
+      filter,
+      user.isSuperuser ? undefined : user.contentFilters,
+    );
     return { ...result, page, pageSize, totalPages: Math.max(1, Math.ceil(result.total / pageSize)) };
   }
 
@@ -58,14 +115,30 @@ export class ContentVerificationService {
     const file = await this.getAccessibleFile(user, fileId);
     const result = await this.repository.findResultForFile(fileId);
     if (!result) return null;
-    return { ...result, stale: result.fileHash !== file.fileHash };
+    return {
+      ...result,
+      stale:
+        result.fileHash !== file.fileHash ||
+        result.unitFingerprint !== file.unitFingerprint ||
+        result.expectedTitle !== file.title?.trim() ||
+        JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors),
+    };
   }
 
   async reviewFile(user: RequestUser, fileId: number, reviewStatus: 'confirmed_mismatch' | 'false_positive' | 'needs_recheck', reviewNote?: string) {
     return this.fileLock.withLock(`content-verification-file:${fileId}`, async () => {
-      const file = await this.getAccessibleFile(user, fileId);
+      const file = await this.getAccessibleFile(user, fileId, true);
       const existing = await this.repository.findResultForFile(fileId);
       if (!existing) throw new NotFoundException('Content verification result not found');
+      if (
+        reviewStatus !== 'needs_recheck' &&
+        (existing.fileHash !== file.fileHash ||
+          existing.unitFingerprint !== file.unitFingerprint ||
+          existing.expectedTitle !== file.title?.trim() ||
+          JSON.stringify(existing.expectedAuthors) !== JSON.stringify(file.authors))
+      ) {
+        throw new BadRequestException('Verification result is stale; recheck the file first');
+      }
       if (reviewStatus !== 'needs_recheck' && !['mismatch', 'inconclusive'].includes(existing.status)) {
         throw new BadRequestException('Only mismatch or inconclusive AI results can be confirmed or marked as false positives');
       }
@@ -76,7 +149,14 @@ export class ContentVerificationService {
         reviewedAt: new Date(),
       });
       if (!result) throw new NotFoundException('Content verification result not found');
-      return { ...result, stale: result.fileHash !== file.fileHash };
+      return {
+        ...result,
+        stale:
+          result.fileHash !== file.fileHash ||
+          result.unitFingerprint !== file.unitFingerprint ||
+          result.expectedTitle !== file.title?.trim() ||
+          JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors),
+      };
     });
   }
 
@@ -86,7 +166,12 @@ export class ContentVerificationService {
     input: { targetType: 'existing_book' | 'new_book'; targetBookId?: number; title?: string; author?: string },
   ) {
     const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-    const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId);
+    const context = await this.repository.findCorrectionContext(
+      fileId,
+      libraryIds,
+      input.targetBookId,
+      user.isSuperuser ? undefined : user.contentFilters,
+    );
     if (!context) throw new NotFoundException('Book file not found or not editable');
     const { source, contentFileCount, audioContentCount, target, targetFormatCount } = context;
 
@@ -94,7 +179,7 @@ export class ContentVerificationService {
     if (source.reviewStatus !== 'confirmed_mismatch') {
       throw new BadRequestException('Confirm the content mismatch before preparing a file correction');
     }
-    if (!source.fileHash || source.verificationFileHash !== source.fileHash) {
+    if (!source.fileHash || source.verificationFileHash !== source.fileHash || source.verificationStale) {
       throw new BadRequestException('The verification result is stale; verify the current file again before correcting it');
     }
     const supported = new Set(['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav']);
@@ -222,7 +307,12 @@ export class ContentVerificationService {
 
   async searchCorrectionTargets(user: RequestUser, fileId: number, query = '') {
     const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-    const targets = await this.repository.findCorrectionTargets(fileId, libraryIds, query.slice(0, 200));
+    const targets = await this.repository.findCorrectionTargets(
+      fileId,
+      libraryIds,
+      query.slice(0, 200),
+      user.isSuperuser ? undefined : user.contentFilters,
+    );
     if (!targets) throw new NotFoundException('Book file not found or not editable');
     return targets;
   }
@@ -253,7 +343,12 @@ export class ContentVerificationService {
             throw new BadRequestException('The source book changed while preparing this correction; preview it again');
           }
           const libraryIds = await this.libraryService.findEditableLibraryIds(user);
-          const context = await this.repository.findCorrectionContext(fileId, libraryIds, input.targetBookId);
+          const context = await this.repository.findCorrectionContext(
+            fileId,
+            libraryIds,
+            input.targetBookId,
+            user.isSuperuser ? undefined : user.contentFilters,
+          );
           if (!context || context.source.absolutePath !== preview.sourcePath) {
             throw new BadRequestException('The source file changed while preparing this correction; preview it again');
           }
@@ -480,59 +575,170 @@ export class ContentVerificationService {
    * For multipart audiobooks, sample up to three evenly distributed content parts (first,
    * middle, and last) without transcribing every chapter in a large unit.
    */
-  async verifyStagedContent(input: { title: string; authors: string[]; files: Array<{ path: string; format: string; label: string }> }) {
+  stagedPolicy(): StagedVerificationPolicy {
+    const value = this.config.get<string>('contentVerification.importPolicy');
+    return value === 'advisory' || value === 'required' ? value : 'metadata';
+  }
+
+  async checkStagedImport(input: StagedVerificationInput): Promise<string | null> {
+    const policy = this.stagedPolicy();
+    if (policy === 'metadata') return null;
+    try {
+      const result = await this.verifyStagedContent(input);
+      if (result.status === 'mismatch' || (policy === 'required' && result.status !== 'match')) {
+        return `AI content verification: ${result.status}. ${result.explanation}`;
+      }
+      return null;
+    } catch {
+      return policy === 'required' ? 'AI content verification could not complete; manual review is required.' : null;
+    }
+  }
+
+  async getStagedResult(input: StagedVerificationInput): Promise<StagedVerificationResult | null> {
+    if (input.dockFileId === undefined) return null;
+    return this.repository.readStagedResult<StagedVerificationResult>(input.dockFileId, await this.stagedFingerprint(input));
+  }
+
+  async verifyStagedContent(input: StagedVerificationInput): Promise<StagedVerificationResult> {
+    return this.serializeVerification(async () => {
+      if (input.dockFileId === undefined) return this.verifyStagedContentUnlocked(input);
+      const fingerprint = await this.stagedFingerprint(input);
+      const saved = await this.repository.readStagedResult<StagedVerificationResult>(input.dockFileId, fingerprint);
+      if (saved && saved.status !== 'inconclusive') return saved;
+      const result = await this.verifyStagedContentUnlocked(input);
+      if (fingerprint !== (await this.stagedFingerprint(input))) throw new BadRequestException('Staged content changed during verification');
+      const persisted = { ...result, persisted: true };
+      await this.repository.saveStagedResult(input.dockFileId, fingerprint, persisted);
+      return persisted;
+    });
+  }
+
+  private async stagedFingerprint(input: StagedVerificationInput): Promise<string> {
+    const fingerprint = createHash('sha256').update(
+      JSON.stringify([
+        'staged-v2',
+        input.title.trim(),
+        input.authors,
+        this.config.get('contentVerification.aiModel'),
+        this.config.get('contentVerification.aiBaseUrl'),
+        this.config.get('contentVerification.sttModel'),
+        this.config.get('contentVerification.sttBaseUrl'),
+      ]),
+    );
+    for (const file of input.files) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(file.path)) hash.update(chunk as Buffer);
+      fingerprint.update(JSON.stringify([file.format, hash.digest('hex')]));
+    }
+    return fingerprint.digest('hex');
+  }
+
+  private async verifyStagedContentUnlocked(input: StagedVerificationInput): Promise<StagedVerificationResult> {
     const title = input.title.trim();
     if (!title) throw new BadRequestException('Book Dock metadata must have a title before content can be verified');
-    const eligibleFiles = input.files.filter((file) => file.path && file.format);
-    const files =
-      eligibleFiles.length <= 3
-        ? eligibleFiles
-        : [eligibleFiles[0]!, eligibleFiles[Math.floor((eligibleFiles.length - 1) / 2)]!, eligibleFiles[eligibleFiles.length - 1]!];
-    if (files.length === 0) throw new BadRequestException('No supported content files were found in this Book Dock entry');
-
-    const firstExtension = extname(files[0]!.path).toLowerCase();
-    let source: 'ebook' | 'audiobook';
-    let evidence: Array<{ label: string; text: string }> = [];
-    const transcriptionModels: string[] = [];
-
-    if (firstExtension === '.epub') {
-      source = 'ebook';
-      const inspection = await extractEpubContentEvidence(files[0]!.path);
-      evidence = inspection.documents.map((document) => ({
+    const ebooks = input.files.filter((file) => extname(file.path).toLowerCase() === '.epub');
+    const audio = input.files.filter((file) => AUDIO_EXTENSIONS.has(extname(file.path).toLowerCase()));
+    const unsupported = input.files.length - ebooks.length - audio.length;
+    const results: Array<
+      Omit<ContentVerificationComparison, 'evidence'> & {
+        source: 'ebook' | 'audiobook';
+        evidence: Array<{ label: string; text: string }>;
+        models: string[];
+      }
+    > = [];
+    for (const file of ebooks) {
+      const inspection = await extractEpubContentEvidence(file.path);
+      const evidence = inspection.documents.map((document) => ({
         label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
         text: document.text,
       }));
       if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
-    } else if (files.every((file) => AUDIO_EXTENSIONS.has(extname(file.path).toLowerCase()))) {
-      source = 'audiobook';
-      for (const file of files) {
-        const transcript = await this.transcription.transcribe(file.path);
-        transcriptionModels.push(transcript.model);
-        evidence.push({ label: `Opening audio transcript: ${file.label} (${transcript.sampleSeconds} seconds)`, text: transcript.transcript });
-      }
-    } else {
-      throw new BadRequestException('Pre-import content verification supports EPUB ebooks and common audiobook formats');
+      const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: input.authors, source: 'ebook', evidence });
+      results.push({ ...comparison, status: this.finalStatus(comparison), source: 'ebook' as const, evidence, models: [] as string[] });
     }
-
-    const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: input.authors, source, evidence });
+    if (audio.length > 0) {
+      results.push(await this.verifyAudioParts(title, input.authors, audio));
+    }
+    if (results.length === 0) throw new BadRequestException('Pre-import content verification supports EPUB ebooks and common audiobook formats');
+    const selected = results.find((r) => r.status === 'mismatch') ?? results.find((r) => r.status === 'inconclusive') ?? results[0]!;
+    const status = selected.status === 'match' && unsupported > 0 ? 'inconclusive' : selected.status;
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
     return {
-      status: comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status,
-      source,
+      status,
+      source: selected.source,
       expectedTitle: title,
       expectedAuthors: input.authors,
-      detectedTitle: comparison.detectedTitle,
-      detectedAuthor: comparison.detectedAuthor,
-      confidence: comparison.confidence,
-      explanation: comparison.explanation,
-      evidence,
-      model: [...new Set(transcriptionModels)].concat(aiModel).join(' + '),
+      detectedTitle: selected.detectedTitle,
+      detectedAuthor: selected.detectedAuthor,
+      confidence: selected.confidence,
+      explanation: unsupported > 0 && status === 'inconclusive' ? 'One or more content formats cannot be verified.' : selected.explanation,
+      evidence: results.flatMap((r) => r.evidence),
+      model: [...new Set(results.flatMap((r) => r.models))].concat(aiModel).join(' + '),
       verifiedAt: new Date().toISOString(),
       persisted: false,
+      formats: results.map((r) => ({ source: r.source, status: r.status, detectedTitle: r.detectedTitle, detectedAuthor: r.detectedAuthor })),
     };
   }
 
-  async verifyFile(user: RequestUser, fileId: number) {
+  private finalStatus(comparison: { status: 'match' | 'mismatch' | 'inconclusive'; confidence: number; detectedTitle: string | null }) {
+    return comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? ('inconclusive' as const) : comparison.status;
+  }
+
+  private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>, force = false) {
+    const sampled = parts.length <= 3 ? parts : [parts[0]!, parts[Math.floor((parts.length - 1) / 2)]!, parts[parts.length - 1]!];
+    const allEvidence: Array<{ label: string; text: string }> = [];
+    const models: string[] = [];
+    const comparisons: ContentVerificationComparison[] = [];
+    for (const [index, part] of sampled.entries()) {
+      const evidence: Array<{ label: string; text: string }> = [];
+      const offsets = index === 0 ? [0, 30, 60, 90] : [0];
+      for (const offset of offsets) {
+        let transcript: Awaited<ReturnType<AudiobookOpeningTranscriptionService['transcribe']>>;
+        try {
+          transcript = offset === 0 ? await this.transcription.transcribe(part.path) : await this.transcription.transcribe(part.path, offset);
+        } catch (error) {
+          if (error instanceof EmptyAudioSampleError) break;
+          throw error;
+        }
+        models.push(transcript.model);
+        if (transcript.transcript.trim())
+          evidence.push({
+            label:
+              sampled.length === 1 && offset === 0
+                ? `Opening audio transcript (${transcript.sampleSeconds} seconds)`
+                : `Audio transcript: ${part.label} (${offset}–${offset + transcript.sampleSeconds}s)`,
+            text: transcript.transcript,
+          });
+        if (evidence.length === 0) continue;
+        const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'audiobook', evidence, force });
+        if (this.finalStatus(comparison) !== 'inconclusive' || offset === offsets[offsets.length - 1]) {
+          comparisons.push({ ...comparison, status: this.finalStatus(comparison) });
+          break;
+        }
+      }
+      allEvidence.push(...evidence);
+    }
+    // Later parts need not repeat the title, but contradictory identities must not be hidden by a matching opening.
+    const selected = comparisons.find((r) => r.status === 'mismatch') ??
+      comparisons.find((r) => r.status === 'match') ??
+      comparisons[0] ?? {
+        status: 'inconclusive' as const,
+        detectedTitle: null,
+        detectedAuthor: null,
+        confidence: 0,
+        evidence: null,
+        explanation: 'No identifying speech was found.',
+      };
+    return { ...selected, source: 'audiobook' as const, evidence: allEvidence, models };
+  }
+
+  async verifyFile(user: RequestUser, fileId: number, force = true) {
+    return this.serializeVerification(() =>
+      this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId, force)),
+    );
+  }
+
+  private async serializeVerification<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.verificationTail;
     let release!: () => void;
     this.verificationTail = new Promise<void>((resolve) => {
@@ -540,14 +746,14 @@ export class ContentVerificationService {
     });
     await previous;
     try {
-      return await this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId));
+      return await operation();
     } finally {
       release();
     }
   }
 
-  private async verifyFileUnlocked(user: RequestUser, fileId: number) {
-    const file = await this.getAccessibleFile(user, fileId);
+  private async verifyFileUnlocked(user: RequestUser, fileId: number, force: boolean) {
+    const file = await this.getAccessibleFile(user, fileId, true);
     const title = file.title?.trim();
     if (!title) throw new BadRequestException('Book metadata must have a title before content can be verified');
 
@@ -555,6 +761,7 @@ export class ContentVerificationService {
     let source: 'ebook' | 'audiobook';
     let evidence: Array<{ label: string; text: string }>;
     let transcriptionModel: string | null = null;
+    let audioComparison: Awaited<ReturnType<ContentVerificationService['verifyAudioParts']>> | null = null;
 
     if (extension === '.epub') {
       source = 'ebook';
@@ -566,25 +773,34 @@ export class ContentVerificationService {
       if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
     } else if (AUDIO_EXTENSIONS.has(extension)) {
       source = 'audiobook';
-      const transcript = await this.transcription.transcribe(file.absolutePath);
-      transcriptionModel = transcript.model;
-      evidence = [{ label: `Opening audio transcript (${transcript.sampleSeconds} seconds)`, text: transcript.transcript }];
+      const parts = await this.repository.listAudioParts(file.bookId);
+      const selected =
+        parts.length > 1 && parts[0]?.path === file.absolutePath
+          ? parts.map((part) => ({ path: part.path, label: basename(part.path) }))
+          : [{ path: file.absolutePath, label: basename(file.absolutePath) }];
+      audioComparison = await this.verifyAudioParts(title, file.authors, selected, force);
+      transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
+      evidence = audioComparison.evidence;
     } else {
       throw new BadRequestException('Content verification supports EPUB ebooks and common audiobook formats');
     }
 
-    const comparison = await this.ai.compare({
-      expectedTitle: title,
-      expectedAuthors: file.authors,
-      source,
-      evidence,
-    });
+    const comparison =
+      audioComparison ??
+      (await this.ai.compare({
+        expectedTitle: title,
+        expectedAuthors: file.authors,
+        source,
+        evidence,
+        force,
+      }));
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
     const status = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
     const model = transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
     const result = await this.repository.saveResult({
       bookFileId: file.fileId,
       fileHash: file.fileHash,
+      unitFingerprint: file.unitFingerprint,
       source,
       status,
       expectedTitle: title,
@@ -601,9 +817,9 @@ export class ContentVerificationService {
 
     return { ...result, stale: false };
   }
-  private async getAccessibleFile(user: RequestUser, fileId: number) {
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    const file = await this.repository.findFileForVerification(fileId, libraryIds);
+  private async getAccessibleFile(user: RequestUser, fileId: number, editable = false) {
+    const libraryIds = editable ? await this.libraryService.findEditableLibraryIds(user) : await this.libraryService.findAccessibleLibraryIds(user);
+    const file = await this.repository.findFileForVerification(fileId, libraryIds, user.isSuperuser ? undefined : user.contentFilters);
     if (!file) throw new NotFoundException('Book file not found or not accessible');
     return file;
   }

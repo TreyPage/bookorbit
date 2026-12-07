@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, numeric, pgTable, serial, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { bigserial, check, index, integer, jsonb, numeric, pgTable, serial, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 
 import { bookFiles } from './books';
 import { users } from './auth';
@@ -21,6 +21,7 @@ export const bookContentVerifications = pgTable(
       .notNull()
       .references(() => bookFiles.id, { onDelete: 'cascade' }),
     fileHash: varchar('file_hash', { length: 32 }),
+    unitFingerprint: text('unit_fingerprint'),
     source: varchar('source', { length: 20 }).$type<ContentVerificationSource>().notNull(),
     status: varchar('status', { length: 20 }).$type<ContentVerificationStatus>().notNull(),
     expectedTitle: varchar('expected_title', { length: 500 }).notNull(),
@@ -61,3 +62,57 @@ export const bookContentVerifications = pgTable(
     check('book_content_verifications_confidence_chk', sql`${t.confidence} is null or (${t.confidence} >= 0 and ${t.confidence} <= 1)`),
   ],
 );
+
+export const bookContentVerificationHistory = pgTable(
+  'book_content_verification_history',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    bookFileId: integer('book_file_id').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('book_content_verification_history_file_idx').on(t.bookFileId, t.recordedAt.desc())],
+);
+
+export const contentVerificationJobs = pgTable(
+  'content_verification_jobs',
+  {
+    fileId: integer('file_id')
+      .primaryKey()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    identity: jsonb('identity').notNull(),
+    status: text('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    claimToken: uuid('claim_token'),
+    availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+  },
+  (t) => [
+    index('content_verification_jobs_ready_idx').on(t.status, t.availableAt, t.createdAt),
+    check(
+      'content_verification_jobs_status_check',
+      sql`${t.status} in ('queued','processing','match','mismatch','inconclusive','failed','cancelled')`,
+    ),
+  ],
+);
+
+export const contentVerificationTranscripts = pgTable('content_verification_transcripts', {
+  cacheKey: text('cache_key').primaryKey(),
+  transcript: text('transcript').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentVerificationStagedResults = pgTable('content_verification_staged_results', {
+  dockFileId: integer('dock_file_id').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  result: jsonb('result').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentVerificationIdentityCache = pgTable('content_verification_identity_cache', {
+  cacheKey: text('cache_key').primaryKey(),
+  result: jsonb('result').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

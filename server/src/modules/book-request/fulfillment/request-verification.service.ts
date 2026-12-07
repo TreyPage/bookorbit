@@ -164,6 +164,11 @@ export class RequestVerificationService implements OnModuleInit {
       return;
     }
 
+    const aiHold = await this.dock.verifyForRequest(fileId, joined.request.title, joined.request.authors ?? []);
+    if (aiHold) {
+      await this.fulfillment.holdForReview(download, joined.request, aiHold);
+      return;
+    }
     await this.finalize(download, joined.request, fileId);
   }
 

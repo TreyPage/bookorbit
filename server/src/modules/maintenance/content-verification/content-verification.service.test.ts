@@ -36,6 +36,7 @@ describe('ContentVerificationService', () => {
     authors: ['Frank Herbert'],
   };
   const repository = {
+    listAudioParts: vi.fn().mockResolvedValue([]),
     findFileForVerification: vi.fn(),
     findResultForFile: vi.fn(),
     listCandidates: vi.fn(),
@@ -97,9 +98,16 @@ describe('ContentVerificationService', () => {
   });
 
   it('records a human mismatch decision and reviewer note without changing metadata', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'mismatch' });
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'abc123',
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
+      status: 'mismatch',
+    });
     repository.updateReview.mockResolvedValue({
       fileHash: 'abc123',
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
       reviewStatus: 'confirmed_mismatch',
       reviewNote: 'This file contains a different novel.',
       reviewedBy: 10,
@@ -126,13 +134,23 @@ describe('ContentVerificationService', () => {
   });
 
   it('rejects mismatch confirmation when the AI result is not a mismatch', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'match' });
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'abc123',
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
+      status: 'match',
+    });
     await expect(service.reviewFile({ id: 10 } as never, 7, 'false_positive')).rejects.toBeInstanceOf(BadRequestException);
     expect(repository.updateReview).not.toHaveBeenCalled();
   });
 
   it('allows a human to resolve an inconclusive result as a mismatch or false positive', async () => {
-    repository.findResultForFile.mockResolvedValue({ fileHash: 'abc123', status: 'inconclusive' });
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'abc123',
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
+      status: 'inconclusive',
+    });
     repository.updateReview.mockResolvedValue({ fileHash: 'abc123', reviewStatus: 'confirmed_mismatch' });
 
     await expect(service.reviewFile({ id: 10 } as never, 7, 'confirmed_mismatch')).resolves.toMatchObject({
@@ -196,7 +214,7 @@ describe('ContentVerificationService', () => {
       requiresApproval: true,
       executionAvailable: true,
     });
-    expect(repository.findCorrectionContext).toHaveBeenCalledWith(7, [2], undefined);
+    expect(repository.findCorrectionContext).toHaveBeenCalledWith(7, [2], undefined, undefined);
   });
 
   it('requires the source path to remain unchanged between preview and locked execution', async () => {
@@ -623,16 +641,12 @@ describe('ContentVerificationService', () => {
     expect(transcription.transcribe).toHaveBeenNthCalledWith(2, '/dock/226-52.mp3');
     expect(transcription.transcribe).toHaveBeenNthCalledWith(3, '/dock/475-104.mp3');
     expect(transcription.transcribe).toHaveBeenCalledTimes(3);
-    expect(ai.compare).toHaveBeenCalledWith(
-      expect.objectContaining({
-        expectedTitle: 'Pimsleur Portuguese (Brazilian) Level 1 Lessons 21-25',
-        expectedAuthors: [],
-        source: 'audiobook',
-        evidence: expect.arrayContaining([
-          expect.objectContaining({ label: expect.stringContaining('11-25.mp3'), text: 'Inferno, by Dan Brown.' }),
-          expect.objectContaining({ label: expect.stringContaining('475-104.mp3'), text: 'The fourth file continues the story.' }),
-        ]),
-      }),
+    expect(ai.compare).toHaveBeenCalledTimes(3);
+    expect(result.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: expect.stringContaining('11-25.mp3'), text: 'Inferno, by Dan Brown.' }),
+        expect.objectContaining({ label: expect.stringContaining('475-104.mp3'), text: 'The fourth file continues the story.' }),
+      ]),
     );
     expect(repository.saveResult).not.toHaveBeenCalled();
     expect(result).toMatchObject({ persisted: false, source: 'audiobook' });
@@ -705,5 +719,21 @@ describe('ContentVerificationService', () => {
   it('requires a metadata title before verification', async () => {
     repository.findFileForVerification.mockResolvedValue({ ...file, title: null });
     await expect(service.verifyFile({ id: 10 } as never, 7)).rejects.toBeInstanceOf(BadRequestException);
+  });
+  it('rejects a review of a result for changed metadata', async () => {
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'abc123',
+      expectedTitle: 'Old Title',
+      expectedAuthors: ['Frank Herbert'],
+      status: 'mismatch',
+    });
+    await expect(service.reviewFile({ id: 10 } as never, 7, 'confirmed_mismatch')).rejects.toBeInstanceOf(BadRequestException);
+    expect(repository.updateReview).not.toHaveBeenCalled();
+  });
+
+  it('holds an import when required AI is unavailable', async () => {
+    config.get.mockImplementation((key: string) => (key === 'contentVerification.importPolicy' ? 'required' : 'qwen3.5:4b'));
+    vi.spyOn(service, 'verifyStagedContent').mockRejectedValueOnce(new Error('provider offline'));
+    await expect(service.checkStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toContain('manual review');
   });
 });

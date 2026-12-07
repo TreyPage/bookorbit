@@ -44,6 +44,7 @@ import {
 import type { BookRequestImportFormats, CoverMedium } from '@bookorbit/types';
 import type { FileRole } from '../scanner/lib/classify';
 import { ProviderIdStore } from '../metadata-fetch/provider-ids/provider-id.store';
+import { ContentVerificationService, stagedContentFiles } from '../maintenance/content-verification/content-verification.service';
 import { ContentVerificationSchedulerService } from '../maintenance/content-verification/content-verification-scheduler.service';
 import { BookReadService } from '../book/book-read.service';
 import { NotificationService } from '../notification/notification.service';
@@ -261,6 +262,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly providerIdStore?: ProviderIdStore,
     @Optional() private readonly contentVerificationScheduler?: ContentVerificationSchedulerService,
+    @Optional() private readonly contentVerification?: ContentVerificationService,
   ) {
     this.autoFinalizeQueue = new BookDockWorkQueue(
       AUTO_FINALIZE_QUEUE_CONCURRENCY,
@@ -1120,6 +1122,19 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         }
       : row;
 
+    if (this.contentVerification && this.contentVerification.stagedPolicy() !== 'metadata') {
+      const metadata = rowForFinalize.selectedMetadata ?? rowForFinalize.embeddedMetadata;
+      const reason = await this.contentVerification.checkStagedImport({
+        dockFileId: row.id,
+        title: metadata?.title ?? '',
+        authors: metadata?.authors ?? [],
+        files: stagedContentFiles(row, await this.repo.findUnitFiles(row.id)),
+      });
+      if (reason) {
+        this.logger.warn(`Auto-finalize held for review: fileId=${row.id} ${sanitizeLogValue(reason)}`);
+        return;
+      }
+    }
     const overrideMap = new Map<number, FinalizeOverrideEntry>(lookedUpCoverUrl ? [[row.id, { lookedUpCoverUrl }]] : []);
     const result = await this.finalizeFile(rowForFinalize, settings.libraryId, settings.folderId, overrideMap, 0, true);
     if (result.success) {

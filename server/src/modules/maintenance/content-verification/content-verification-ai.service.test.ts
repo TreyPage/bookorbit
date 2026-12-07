@@ -173,4 +173,35 @@ describe('ContentVerificationAiService', () => {
       }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+  it('does not trust a fabricated quote or missing author', async () => {
+    const input = {
+      expectedTitle: 'Dune',
+      expectedAuthors: ['Frank Herbert'],
+      source: 'ebook' as const,
+      evidence: [{ label: 'title', text: 'Dune by Frank Herbert' }],
+    };
+    for (const evidence of ['fabricated quotation', 'Dune']) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: 'match',
+                    detectedTitle: 'Dune',
+                    detectedAuthor: null,
+                    confidence: 0.99,
+                    evidence,
+                    explanation: 'match',
+                  }),
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      await expect(service.compare(input)).resolves.toMatchObject({ status: 'inconclusive' });
+    }
+  });
 });

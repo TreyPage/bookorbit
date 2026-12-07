@@ -114,6 +114,7 @@ describe('BookDockService', () => {
 
     await expect(service.verifyContent(1, 1, false)).resolves.toEqual({ status: 'mismatch' });
     expect(contentVerification.verifyStagedContent).toHaveBeenCalledWith({
+      dockFileId: 1,
       title: 'Expected title',
       authors: ['Expected author'],
       files: [

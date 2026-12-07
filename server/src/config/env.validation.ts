@@ -48,6 +48,7 @@ function trustProxyEnv() {
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  CONTENT_VERIFICATION_IMPORT_POLICY: z.enum(['metadata', 'advisory', 'required']).optional(),
   CONTENT_VERIFICATION_AI_BASE_URL: z
     .string()
     .trim()

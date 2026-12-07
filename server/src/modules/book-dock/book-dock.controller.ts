@@ -151,6 +151,11 @@ export class BookDockController {
     return this.service.getFile(fileId, user.id, this.canManageAll(user));
   }
 
+  @Get('files/:id/verify-content')
+  getContentVerification(@CurrentUser() user: RequestUser, @Param('id', ParseIntPipe) id: number) {
+    return this.service.getContentVerification(id, user.id, this.canManageAll(user));
+  }
+
   @Post('files/:id/verify-content')
   @HttpCode(HttpStatus.OK)
   verifyContent(@CurrentUser() user: RequestUser, @Param('id', ParseIntPipe) id: number) {
