@@ -710,6 +710,28 @@ describe('ContentVerificationService', () => {
     expect(ai.compare).not.toHaveBeenCalled();
   });
 
+  it('records structural damage in an installed EPUB without AI inference', async () => {
+    vi.mocked(extractEpubContentEvidence).mockResolvedValueOnce({
+      documents: [],
+      truncated: false,
+      integrityIssues: ['Missing reading-order document'],
+    });
+    const result = await service.verifyFileForSystem(7);
+    expect(result).toMatchObject({ status: 'mismatch', confidence: 1, model: 'structural-integrity', detectedTitle: null });
+    expect(ai.compare).not.toHaveBeenCalled();
+    expect(unlink).not.toHaveBeenCalled();
+  });
+
+  it('records structural damage in an installed audiobook without transcription', async () => {
+    repository.findFileForVerification.mockResolvedValueOnce({ ...file, absolutePath: '/books/Dune.m4b', format: 'm4b' });
+    vi.mocked(inspectAudioIntegrity).mockResolvedValueOnce('No audio stream found');
+    const result = await service.verifyFileForSystem(7);
+    expect(result).toMatchObject({ status: 'mismatch', confidence: 1, model: 'structural-integrity', detectedTitle: null });
+    expect(transcription.transcribe).not.toHaveBeenCalled();
+    expect(ai.compare).not.toHaveBeenCalled();
+    expect(unlink).not.toHaveBeenCalled();
+  });
+
   it('verifies EPUB evidence and stores a result without changing book metadata', async () => {
     const result = await service.verifyFile({ id: 10 } as never, 7);
 
