@@ -9290,6 +9290,7 @@
       "languageChangeFailed": "Could not change the request language",
       "leaveFailed": "That request could not be left",
       "bulkRejectFailed": "That selection could not be rejected",
+      "quarantineFailed": "That import could not be quarantined",
       "discardImportFailed": "That import could not be discarded",
       "approveCompanionFailedEbook": "Approved this one, but the e-book could not be approved",
       "approveCompanionFailedAudiobook": "Approved this one, but the audiobook could not be approved"
@@ -9661,6 +9662,8 @@
       "cancelDescriptionWithDownload": "The active transfer is stopped. Data in the download client is kept; partial direct-download staging is deleted.",
       "deleteTitle": "Delete this request?",
       "deleteDescription": "The request and the record of who asked for it go for good, for everyone. Any torrent still seeding is removed from the download client with its files kept. Direct-download staging is cleaned automatically. Dismissing the request instead only hides it from your own list.",
+      "quarantineAndReplaceTitle": "Quarantine this import and request a replacement?",
+      "quarantineAndReplaceDescription": "The staged files remain in Book Dock and are protected from automatic filing. Another release is requested without deleting files or stopping torrents.",
       "discardAndReplaceTitle": "Discard this import and request a replacement?",
       "discardAndReplaceDescription": "This deletes the staged files from the Book Dock and requests another release. Existing torrents keep seeding. Automatic search depends on your request settings.",
       "discardImportTitle": "Discard this import?",
@@ -9808,6 +9811,7 @@
       "filed": "Filed into your library.",
       "fileFailed": "Could not file this import",
       "discard": "Discard this import",
+      "quarantineAndReplace": "Quarantine and replace",
       "discardAndReplace": "Discard and replace",
       "discardHint": "Use this when the release turned out to be the wrong book. The files are removed from the Book Dock and the request is marked failed."
     },
