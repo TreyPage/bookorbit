@@ -454,7 +454,7 @@ export class RequestFulfillmentService {
    * The single way an attempt ends badly, so every caller produces the same request state, the
    * same audit trail and the same approver notification.
    */
-  async failDownload(download: BookRequestDownloadRow, reason: string): Promise<boolean> {
+  async failDownload(download: BookRequestDownloadRow, reason: string, preserveStaged = false): Promise<boolean> {
     // Both writes are conditional, and both callers are sweeps over rows read some time ago: the
     // poll loop and the watchdog. An attempt somebody already settled keeps the reason it settled
     // for, and a request somebody already cancelled, rejected or filed stays that way rather than
@@ -463,12 +463,19 @@ export class RequestFulfillmentService {
       !(await this.downloads.updateIf(download.id, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, {
         status: 'failed',
         errorMessage: reason,
+        ...(preserveStaged ? { bookDockFileId: null } : {}),
         ...(download.source === 'direct_url' ? { directUrl: null, directEtag: null, directLastModified: null } : {}),
       }))
     ) {
       return false;
     }
-    if (!(await this.requests.updateIf(download.requestId, WORKER_WRITABLE_BOOK_REQUEST_STATUSES, { status: 'failed', statusReason: reason }))) {
+    if (
+      !(await this.requests.updateIf(download.requestId, WORKER_WRITABLE_BOOK_REQUEST_STATUSES, {
+        status: 'failed',
+        statusReason: reason,
+        ...(preserveStaged ? { bookDockFileId: null } : {}),
+      }))
+    ) {
       this.logger.log(
         `[book_request.download] [end] requestId=${download.requestId} downloadId=${download.id} - the attempt failed after the request was settled, so the request was left alone`,
       );
