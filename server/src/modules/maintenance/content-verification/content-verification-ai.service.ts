@@ -1,5 +1,7 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { ContentVerificationRepository } from './content-verification.repository';
 import { probeVerificationProvider, readProviderJson } from './provider-response';
 
 export type ContentVerificationStatus = 'match' | 'mismatch' | 'inconclusive';
@@ -28,7 +30,7 @@ export interface ContentVerificationInput {
 export class ContentVerificationAiService {
   private readonly logger = new Logger(ContentVerificationAiService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService, @Optional() private readonly repository?: ContentVerificationRepository) {}
 
   isConfigured(): boolean {
     return Boolean(this.config.get<string>('contentVerification.aiBaseUrl'));
@@ -45,6 +47,12 @@ export class ContentVerificationAiService {
     const timeoutMs = this.config.get<number>('contentVerification.aiTimeoutMs') ?? 180_000;
     if (!baseUrl) throw new ServiceUnavailableException('Content verification AI provider is not configured');
 
+    const key = createHash('sha256').update(JSON.stringify([
+      'identity-v3', baseUrl, model, input.source,
+      input.evidence.slice(0, 8).map((item) => item.text.slice(0, 10_000)),
+    ])).digest('hex');
+    const cached = await this.repository?.readIdentity<ContentVerificationComparison>(key);
+    if (cached) return enforceBibliographicIdentity(input, cached);
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -93,7 +101,12 @@ export class ContentVerificationAiService {
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== 'string') throw new ServiceUnavailableException('Content verification AI returned no comparison result');
 
-    return enforceBibliographicIdentity(input, parseComparison(content));
+    const extracted = parseComparison(content);
+    const comparison = enforceBibliographicIdentity(input, extracted);
+    if (comparison.status !== 'inconclusive' && comparison.confidence >= 0.85) {
+      await this.repository?.cacheIdentity(key, extracted);
+    }
+    return comparison;
   }
 }
 

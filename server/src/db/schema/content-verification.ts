@@ -21,6 +21,7 @@ export const bookContentVerifications = pgTable(
       .notNull()
       .references(() => bookFiles.id, { onDelete: 'cascade' }),
     fileHash: varchar('file_hash', { length: 32 }),
+    unitFingerprint: text('unit_fingerprint'),
     source: varchar('source', { length: 20 }).$type<ContentVerificationSource>().notNull(),
     status: varchar('status', { length: 20 }).$type<ContentVerificationStatus>().notNull(),
     expectedTitle: varchar('expected_title', { length: 500 }).notNull(),
@@ -103,4 +104,10 @@ export const contentVerificationStagedResults = pgTable('content_verification_st
   fingerprint: text('fingerprint').notNull(),
   result: jsonb('result').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentVerificationIdentityCache = pgTable('content_verification_identity_cache', {
+  cacheKey: text('cache_key').primaryKey(),
+  result: jsonb('result').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

@@ -59,9 +59,38 @@ export class ContentVerificationRepository {
       .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
   }
 
+  private unitIdentity() {
+    return sql<string>`case
+      when lower(${bookFiles.format}) in ('m4b','m4a','mp3','aac','flac','ogg','opus','wav')
+        and coalesce(${bookFiles.sortOrder}, 0) = 0 then (
+          select coalesce(jsonb_agg(jsonb_build_array(part.id, part.file_hash, part.size_bytes, part.sort_order)
+            order by part.sort_order nulls last, part.id), '[]'::jsonb)::text
+          from book_files part where part.book_id = ${books.id} and part.role = 'content'
+            and lower(part.format) in ('m4b','m4a','mp3','aac','flac','ogg','opus','wav')
+        )
+      else jsonb_build_array(${bookFiles.id}, ${bookFiles.fileHash}, ${bookFiles.sizeBytes})::text end`;
+  }
+
+  async readIdentity<T>(key: string): Promise<T | null> {
+    const result = await this.db.execute<{ result: T }>(sql`
+      select result from content_verification_identity_cache
+      where cache_key = ${key} and created_at > now() - interval '7 days'
+    `);
+    return result.rows[0]?.result ?? null;
+  }
+
+  async cacheIdentity(key: string, result: unknown): Promise<void> {
+    await this.db.execute(sql`
+      insert into content_verification_identity_cache (cache_key, result)
+      values (${key}, ${JSON.stringify(result)}::jsonb)
+      on conflict (cache_key) do update set result = excluded.result, created_at = now()
+    `);
+  }
+
   private staleIdentity() {
     return sql<boolean>`(
       ${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}
+      or ${bookContentVerifications.unitFingerprint} is distinct from ${this.unitIdentity()}
       or ${bookContentVerifications.expectedTitle} is distinct from btrim(${bookMetadata.title})
       or ${bookContentVerifications.expectedAuthors} is distinct from coalesce((
         select jsonb_agg(a.name order by ba.display_order)
@@ -136,7 +165,7 @@ export class ContentVerificationRepository {
   }
 
   private jobIdentity() {
-    return sql`jsonb_build_array(${bookFiles.fileHash}, btrim(${bookMetadata.title}), coalesce((
+    return sql`jsonb_build_array(${this.unitIdentity()}, btrim(${bookMetadata.title}), coalesce((
       select jsonb_agg(a.name order by ba.display_order) from book_authors ba join authors a on a.id = ba.author_id
       where ba.book_id = ${books.id}
     ), '[]'::jsonb))`;
@@ -285,6 +314,7 @@ export class ContentVerificationRepository {
         libraryId: books.libraryId,
         absolutePath: bookFiles.absolutePath,
         fileHash: bookFiles.fileHash,
+        unitFingerprint: this.unitIdentity(),
         format: bookFiles.format,
         title: bookMetadata.title,
       })

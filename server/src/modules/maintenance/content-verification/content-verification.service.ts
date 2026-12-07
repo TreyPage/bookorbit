@@ -100,7 +100,7 @@ export class ContentVerificationService {
     const file = await this.getAccessibleFile(user, fileId);
     const result = await this.repository.findResultForFile(fileId);
     if (!result) return null;
-    return { ...result, stale: result.fileHash !== file.fileHash || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
+    return { ...result, stale: result.fileHash !== file.fileHash || result.unitFingerprint !== file.unitFingerprint || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
   }
 
   async reviewFile(user: RequestUser, fileId: number, reviewStatus: 'confirmed_mismatch' | 'false_positive' | 'needs_recheck', reviewNote?: string) {
@@ -108,7 +108,7 @@ export class ContentVerificationService {
       const file = await this.getAccessibleFile(user, fileId, true);
       const existing = await this.repository.findResultForFile(fileId);
       if (!existing) throw new NotFoundException('Content verification result not found');
-      if (reviewStatus !== 'needs_recheck' && (existing.fileHash !== file.fileHash || existing.expectedTitle !== file.title?.trim() || JSON.stringify(existing.expectedAuthors) !== JSON.stringify(file.authors))) {
+      if (reviewStatus !== 'needs_recheck' && (existing.fileHash !== file.fileHash || existing.unitFingerprint !== file.unitFingerprint || existing.expectedTitle !== file.title?.trim() || JSON.stringify(existing.expectedAuthors) !== JSON.stringify(file.authors))) {
         throw new BadRequestException('Verification result is stale; recheck the file first');
       }
       if (reviewStatus !== 'needs_recheck' && !['mismatch', 'inconclusive'].includes(existing.status)) {
@@ -121,7 +121,7 @@ export class ContentVerificationService {
         reviewedAt: new Date(),
       });
       if (!result) throw new NotFoundException('Content verification result not found');
-      return { ...result, stale: result.fileHash !== file.fileHash || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
+      return { ...result, stale: result.fileHash !== file.fileHash || result.unitFingerprint !== file.unitFingerprint || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
     });
   }
 
@@ -707,6 +707,7 @@ export class ContentVerificationService {
     const result = await this.repository.saveResult({
       bookFileId: file.fileId,
       fileHash: file.fileHash,
+      unitFingerprint: file.unitFingerprint,
       source,
       status,
       expectedTitle: title,
