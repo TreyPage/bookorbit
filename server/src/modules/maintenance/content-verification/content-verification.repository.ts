@@ -11,6 +11,7 @@ import { authors, bookAuthors, bookContentVerifications, bookFiles, bookMetadata
 import { selectPrimaryFileKeepingCurrent } from '../../../common/utils/primary-file-selection.utils';
 
 type Db = NodePgDatabase<typeof schema>;
+export type MetadataHealthIssue = 'missingTitle' | 'missingAuthor' | 'missingDescription' | 'missingSeriesPosition' | 'identityConflict' | 'staleVerification';
 
 @Injectable()
 export class ContentVerificationRepository {
@@ -109,6 +110,87 @@ export class ContentVerificationRepository {
         where ba.book_id = ${books.id}
       ), '[]'::jsonb)
     )`;
+  }
+
+  private metadataHealthFlags() {
+    const identityConflict = sql<boolean>`exists (
+      select 1 from book_files join book_content_verifications on book_content_verifications.book_file_id = book_files.id
+      where book_files.book_id = ${books.id} and book_content_verifications.status = 'mismatch'
+        and book_content_verifications.review_status is distinct from 'false_positive'
+        and not ${this.staleIdentity()}
+    )`;
+    const staleVerification = sql<boolean>`exists (
+      select 1 from book_files join book_content_verifications on book_content_verifications.book_file_id = book_files.id
+      where book_files.book_id = ${books.id} and ${this.staleIdentity()}
+    )`;
+    return {
+      missingTitle: sql<boolean>`coalesce(btrim(${bookMetadata.title}), '') = ''`,
+      missingAuthor: sql<boolean>`not exists (select 1 from book_authors where book_authors.book_id = ${books.id})`,
+      missingDescription: sql<boolean>`coalesce(btrim(${bookMetadata.description}), '') = ''`,
+      missingSeriesPosition: sql<boolean>`exists (
+        select 1 from book_series_memberships where book_series_memberships.book_id = ${books.id}
+          and book_series_memberships.series_index is null
+      )`,
+      identityConflict,
+      staleVerification,
+    };
+  }
+
+  async listMetadataHealth(libraryIds: number[], offset: number, limit: number, issue: MetadataHealthIssue | 'all', filters?: ContentFilterRules) {
+    if (!libraryIds.length) return { items: [], total: 0 };
+    const flags = this.metadataHealthFlags();
+    const where = and(
+      inArray(books.libraryId, libraryIds),
+      eq(books.status, 'present'),
+      ...(filters ? buildContentFilterClauses(filters, this.db) : []),
+      issue === 'all' ? or(...Object.values(flags)) : flags[issue],
+    );
+    const [total] = await this.db.select({ total: count() }).from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id)).where(where);
+    const items = await this.db.select({
+      bookId: books.id, libraryId: books.libraryId, title: bookMetadata.title, description: bookMetadata.description,
+      authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
+        from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = ${books.id}), ARRAY[]::text[])`,
+      lockedFields: bookMetadata.lockedFields,
+      ...flags,
+    }).from(books).leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(where).orderBy(asc(books.id)).offset(offset).limit(limit);
+    return { items: items.map(({ description, ...item }) => ({ ...item, hasDescription: Boolean(description?.trim()) })), total: total?.total ?? 0 };
+  }
+
+  async listBookIdentityEvidence(bookId: number, libraryIds: number[], filters?: ContentFilterRules) {
+    if (!libraryIds.length) return [];
+    return this.db.select({
+      fileId: bookFiles.id, format: bookFiles.format, source: bookContentVerifications.source,
+      status: bookContentVerifications.status, detectedTitle: bookContentVerifications.detectedTitle,
+      detectedAuthor: bookContentVerifications.detectedAuthor, confidence: bookContentVerifications.confidence,
+      reviewStatus: bookContentVerifications.reviewStatus, stale: this.staleIdentity(),
+    }).from(bookFiles).innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
+      .where(and(eq(books.id, bookId), inArray(books.libraryId, libraryIds), eq(books.status, 'present'),
+        eq(bookFiles.role, 'content'), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
+      .orderBy(asc(bookFiles.id)).limit(100);
+  }
+
+  async findIdentityMatches(bookId: number, title: string, author: string, libraryIds: number[], filters?: ContentFilterRules) {
+    if (!libraryIds.length) return [];
+    // Reuse indexed metadata and scoped, author-supported candidates. A title match alone is not identity.
+    const titleScore = sql<number>`similarity(lower(public.bookorbit_unaccent(coalesce(${bookMetadata.title}, ''))),
+      lower(public.bookorbit_unaccent(${title})))`;
+    const authorMatch = sql<boolean>`exists (select 1 from book_authors ba join authors a on a.id = ba.author_id
+      where ba.book_id = ${books.id} and similarity(lower(public.bookorbit_unaccent(a.name)),
+      lower(public.bookorbit_unaccent(${author}))) >= 0.7)`;
+    return this.db.select({
+      bookId: books.id, title: bookMetadata.title, similarity: titleScore,
+      authors: sql<string[]>`coalesce((select array_agg(a.name order by ba.display_order)
+        from book_authors ba join authors a on a.id = ba.author_id where ba.book_id = ${books.id}), ARRAY[]::text[])`,
+      formats: sql<string[]>`coalesce((select array_agg(distinct f.format::text)
+        from book_files f where f.book_id = ${books.id} and f.role = 'content' and f.format is not null), ARRAY[]::text[])`,
+    }).from(books).innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(and(inArray(books.libraryId, libraryIds), eq(books.status, 'present'), ne(books.id, bookId),
+        ...(filters ? buildContentFilterClauses(filters, this.db) : []), authorMatch, sql`${titleScore} >= 0.65`))
+      .orderBy(sql`${titleScore} desc`, asc(books.id)).limit(20);
   }
 
   async listCandidates(
