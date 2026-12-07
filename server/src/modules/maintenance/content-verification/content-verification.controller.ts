@@ -25,18 +25,19 @@ export class ContentVerificationController {
   }
 
   @Get('background/settings')
-  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings, Permission.LibraryDownload)
+  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getBackgroundSettings() {
     return this.scheduler.getSchedule();
   }
 
   @Put('background/settings')
-  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings, Permission.LibraryDownload)
+  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   updateBackgroundSettings(@Body() body: Partial<ContentVerificationSchedule>) {
     return this.scheduler.updateSchedule(body);
   }
 
   @Post('background/run')
+  @RequirePermission(Permission.ManageLibraries)
   runBackgroundBatch() {
     return this.scheduler.startBatch();
   }
@@ -52,19 +53,19 @@ export class ContentVerificationController {
   }
 
   @Patch(':fileId/review')
-  @RequirePermission(Permission.LibraryDownload)
+  @RequirePermission(Permission.LibraryEditMetadata)
   reviewFile(@Param('fileId', ParseIntPipe) fileId: number, @Body() dto: ReviewContentVerificationDto, @CurrentUser() user: RequestUser) {
     return this.service.reviewFile(user, fileId, dto.reviewStatus, dto.reviewNote);
   }
 
   @Get(':fileId/correction/targets')
-  @RequirePermission(Permission.LibraryDownload)
+  @RequirePermission(Permission.LibraryEditMetadata)
   searchCorrectionTargets(@Param('fileId', ParseIntPipe) fileId: number, @Query('q') query: string | undefined, @CurrentUser() user: RequestUser) {
     return this.service.searchCorrectionTargets(user, fileId, query);
   }
 
   @Post(':fileId/correction/preview')
-  @RequirePermission(Permission.LibraryDownload)
+  @RequirePermission(Permission.LibraryEditMetadata)
   previewCorrection(
     @Param('fileId', ParseIntPipe) fileId: number,
     @Body() dto: PreviewContentVerificationCorrectionDto,
@@ -74,7 +75,7 @@ export class ContentVerificationController {
   }
 
   @Post(':fileId/correction/execute')
-  @RequirePermission(Permission.LibraryDownload)
+  @RequirePermission(Permission.LibraryEditMetadata)
   executeCorrection(
     @Param('fileId', ParseIntPipe) fileId: number,
     @Body() dto: PreviewContentVerificationCorrectionDto,

@@ -1009,6 +1009,13 @@
       "when": 1794200001000,
       "tag": "0143_content_verification_review",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1794200002000,
+      "tag": "0144_content_verification_history",
+      "breakpoints": true
     }
   ]
 }

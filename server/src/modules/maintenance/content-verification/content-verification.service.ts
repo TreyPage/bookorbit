@@ -50,7 +50,7 @@ export class ContentVerificationService {
 
   async list(user: RequestUser, page = 1, pageSize = 50, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all') {
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    const result = await this.repository.listCandidates(libraryIds, (page - 1) * pageSize, pageSize, filter);
+    const result = await this.repository.listCandidates(libraryIds, (page - 1) * pageSize, pageSize, filter, user.isSuperuser ? undefined : user.contentFilters);
     return { ...result, page, pageSize, totalPages: Math.max(1, Math.ceil(result.total / pageSize)) };
   }
 
@@ -58,14 +58,15 @@ export class ContentVerificationService {
     const file = await this.getAccessibleFile(user, fileId);
     const result = await this.repository.findResultForFile(fileId);
     if (!result) return null;
-    return { ...result, stale: result.fileHash !== file.fileHash };
+    return { ...result, stale: result.fileHash !== file.fileHash || result.expectedTitle !== file.title?.trim() || JSON.stringify(result.expectedAuthors) !== JSON.stringify(file.authors) };
   }
 
   async reviewFile(user: RequestUser, fileId: number, reviewStatus: 'confirmed_mismatch' | 'false_positive' | 'needs_recheck', reviewNote?: string) {
     return this.fileLock.withLock(`content-verification-file:${fileId}`, async () => {
-      const file = await this.getAccessibleFile(user, fileId);
+      const file = await this.getAccessibleFile(user, fileId, true);
       const existing = await this.repository.findResultForFile(fileId);
       if (!existing) throw new NotFoundException('Content verification result not found');
+      if (existing.fileHash !== file.fileHash) throw new BadRequestException('Verification result is stale; recheck the file first');
       if (reviewStatus !== 'needs_recheck' && !['mismatch', 'inconclusive'].includes(existing.status)) {
         throw new BadRequestException('Only mismatch or inconclusive AI results can be confirmed or marked as false positives');
       }
@@ -601,9 +602,9 @@ export class ContentVerificationService {
 
     return { ...result, stale: false };
   }
-  private async getAccessibleFile(user: RequestUser, fileId: number) {
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    const file = await this.repository.findFileForVerification(fileId, libraryIds);
+  private async getAccessibleFile(user: RequestUser, fileId: number, editable = false) {
+    const libraryIds = editable ? await this.libraryService.findEditableLibraryIds(user) : await this.libraryService.findAccessibleLibraryIds(user);
+    const file = await this.repository.findFileForVerification(fileId, libraryIds, user.isSuperuser ? undefined : user.contentFilters);
     if (!file) throw new NotFoundException('Book file not found or not accessible');
     return file;
   }

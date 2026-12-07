@@ -3,6 +3,8 @@ import { dirname, extname } from 'node:path';
 import { and, asc, count, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import type { ContentFilterRules } from '@bookorbit/types';
+import { buildContentFilterClauses } from '../../../common/utils/content-filter-sql.utils';
 import { DB } from '../../../db';
 import * as schema from '../../../db/schema';
 import { authors, bookAuthors, bookContentVerifications, bookFiles, bookMetadata, books, libraries, libraryFolders } from '../../../db/schema';
@@ -14,11 +16,24 @@ type Db = NodePgDatabase<typeof schema>;
 export class ContentVerificationRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async listCandidates(libraryIds: number[], offset: number, limit: number, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all') {
+  private staleIdentity() {
+    return sql<boolean>`(
+      ${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}
+      or ${bookContentVerifications.expectedTitle} is distinct from btrim(${bookMetadata.title})
+      or ${bookContentVerifications.expectedAuthors} is distinct from coalesce((
+        select jsonb_agg(a.name order by ba.display_order)
+        from book_authors ba join authors a on a.id = ba.author_id
+        where ba.book_id = ${books.id}
+      ), '[]'::jsonb)
+    )`;
+  }
+
+  async listCandidates(libraryIds: number[], offset: number, limit: number, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all', filters?: ContentFilterRules) {
     if (libraryIds.length === 0) return { items: [], total: 0 };
     const supportedFormats = ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'];
     const where = and(
       inArray(books.libraryId, libraryIds),
+      ...(filters ? buildContentFilterClauses(filters, this.db) : []),
       eq(books.status, 'present'),
       eq(bookFiles.role, 'content'),
       inArray(sql<string>`lower(${bookFiles.format})`, supportedFormats),
@@ -28,7 +43,7 @@ export class ContentVerificationRepository {
               inArray(bookContentVerifications.status, ['mismatch', 'inconclusive', 'error'] as const),
               or(isNull(bookContentVerifications.reviewStatus), eq(bookContentVerifications.reviewStatus, 'needs_recheck')),
             ),
-            and(isNotNull(bookContentVerifications.id), sql`${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}`),
+            and(isNotNull(bookContentVerifications.id), this.staleIdentity()),
           )
         : filter === 'reviewed'
           ? inArray(bookContentVerifications.reviewStatus, ['confirmed_mismatch', 'false_positive'] as const)
@@ -41,6 +56,7 @@ export class ContentVerificationRepository {
       .select({ total: count() })
       .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookContentVerifications, eq(bookContentVerifications.bookFileId, bookFiles.id))
       .where(where);
     const items = await this.db
@@ -62,7 +78,7 @@ export class ContentVerificationRepository {
         reviewedAt: bookContentVerifications.reviewedAt,
         reviewedBy: bookContentVerifications.reviewedBy,
         verifiedAt: bookContentVerifications.verifiedAt,
-        stale: sql<boolean>`case when ${bookContentVerifications.id} is null then false else ${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash} end`,
+        stale: sql<boolean>`case when ${bookContentVerifications.id} is null then false else ${this.staleIdentity()} end`,
       })
       .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
@@ -99,7 +115,7 @@ export class ContentVerificationRepository {
           ),
           or(
             isNull(bookContentVerifications.id),
-            sql`${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}`,
+            this.staleIdentity(),
             eq(bookContentVerifications.reviewStatus, 'needs_recheck'),
           ),
         ),
@@ -130,14 +146,14 @@ export class ContentVerificationRepository {
             isNull(bookFiles.sortOrder),
             eq(bookFiles.sortOrder, 0),
           ),
-          or(isNull(bookContentVerifications.id), sql`${bookContentVerifications.fileHash} is distinct from ${bookFiles.fileHash}`),
+          or(isNull(bookContentVerifications.id), this.staleIdentity()),
         ),
       )
       .orderBy(asc(bookFiles.id));
     return rows.map((row) => row.fileId);
   }
 
-  async findFileForVerification(fileId: number, libraryIds: number[]) {
+  async findFileForVerification(fileId: number, libraryIds: number[], filters?: ContentFilterRules) {
     if (libraryIds.length === 0) return null;
     const [file] = await this.db
       .select({
@@ -152,7 +168,7 @@ export class ContentVerificationRepository {
       .from(bookFiles)
       .innerJoin(books, eq(books.id, bookFiles.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(and(eq(bookFiles.id, fileId), eq(bookFiles.role, 'content'), eq(books.status, 'present'), inArray(books.libraryId, libraryIds)))
+      .where(and(eq(bookFiles.id, fileId), eq(bookFiles.role, 'content'), eq(books.status, 'present'), inArray(books.libraryId, libraryIds), ...(filters ? buildContentFilterClauses(filters, this.db) : [])))
       .limit(1);
     if (!file) return null;
 
