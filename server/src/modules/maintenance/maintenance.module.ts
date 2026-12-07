@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { MetadataFetchModule } from '../metadata-fetch/metadata-fetch.module';
+import { MetadataHealthController } from './metadata-health/metadata-health.controller';
+import { MetadataHealthService } from './metadata-health/metadata-health.service';
 
 import { CommonModule } from '../../common/common.module';
 import { SelfWriteRegistryModule } from '../../common/self-write-registry.module';
@@ -28,6 +31,7 @@ import { ContentVerificationSchedulerService } from './content-verification/cont
 @Module({
   imports: [
     AppSettingsModule,
+    MetadataFetchModule,
     CommonModule,
     SelfWriteRegistryModule,
     BookModule,
@@ -36,10 +40,11 @@ import { ContentVerificationSchedulerService } from './content-verification/cont
     ReadingAttemptEventsModule,
     FileWriteModule,
   ],
-  controllers: [MissingResourcesController, LibraryIntegrityController, ContentVerificationController],
+  controllers: [MissingResourcesController, LibraryIntegrityController, ContentVerificationController, MetadataHealthController],
   exports: [ContentVerificationSchedulerService, ContentVerificationService],
   providers: [
     MissingResourcesService,
+    MetadataHealthService,
     ContentVerificationAiService,
     AudiobookOpeningTranscriptionService,
     ContentVerificationRepository,

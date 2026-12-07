@@ -100,6 +100,7 @@ function makeService(
     lockedFields?: string[];
     ebookFiles?: ReturnType<typeof ebookFile>[];
     audibleDomain?: string;
+    enableAssist?: boolean;
   } = {},
 ) {
   const repo = {
@@ -137,6 +138,10 @@ function makeService(
     resolveChapterWriteStatus: vi.fn().mockResolvedValue(WRITE_BACK),
     writeChapters: vi.fn().mockResolvedValue({ status: 'success', filesWritten: 2, filesTotal: 2 }),
   };
+  const verification = {
+    isTranscriptionConfigured: vi.fn().mockReturnValue(true),
+    transcribeChapterSample: vi.fn().mockResolvedValue({ transcript: 'Chapter 2. The story continues.', model: 'whisper' }),
+  };
   const service = new ChapterEditorService(
     repo as never,
     bookService as never,
@@ -149,6 +154,7 @@ function makeService(
     pauseService as never,
     fileWriteService as never,
     { findByIdWithPermissions: vi.fn().mockResolvedValue({ ...USER, permissions: [Permission.LibraryEditMetadata] }) } as never,
+    options.enableAssist ? (verification as never) : undefined,
   );
   return {
     service,
@@ -162,6 +168,7 @@ function makeService(
     providerConfig,
     pauseService,
     fileWriteService,
+    verification,
   };
 }
 
@@ -1229,5 +1236,27 @@ describe('ChapterEditorService.bulkLookup', () => {
     repo.findTrackRows.mockRejectedValue(failure);
 
     await expect(service.bulkLookup(BOOK_ID, USER.id)).rejects.toBe(failure);
+  });
+});
+
+describe('ChapterEditorService.assist', () => {
+  it('maps global time to the correct audio file and never saves the suggested chapter', async () => {
+    const { service, verification, audiobookChapters } = makeService({ enableAssist: true, lockedFields: ['chapters'] });
+    const baseRevision = await currentRevision(service);
+    const result = await service.assist(BOOK_ID, { points: [70000], baseRevision }, USER);
+    expect(verification.transcribeChapterSample).toHaveBeenCalledWith('/library/book/Part 2.mp3', 9.5, 15, undefined);
+    expect(result).toMatchObject({
+      revision: baseRevision,
+      requiresReview: true,
+      candidates: [{ title: 'Chapter 2', sampleStartMs: 69500, approximate: true }],
+    });
+    expect(audiobookChapters.saveEditedChapters).not.toHaveBeenCalled();
+    expect(audiobookChapters.saveLookedUpChapters).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale revision before transcribing', async () => {
+    const { service, verification } = makeService({ enableAssist: true });
+    await expect(service.assist(BOOK_ID, { points: [10000], baseRevision: 'stale' }, USER)).rejects.toBeInstanceOf(ConflictException);
+    expect(verification.transcribeChapterSample).not.toHaveBeenCalled();
   });
 });

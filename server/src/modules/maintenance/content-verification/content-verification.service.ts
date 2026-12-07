@@ -84,6 +84,15 @@ export class ContentVerificationService {
     return this.transcription.isConfigured();
   }
 
+  async transcribeChapterSample(path: string, offsetSeconds: number, sampleSeconds: number, signal?: AbortSignal) {
+    return this.serializeVerification(async () => {
+      signal?.throwIfAborted();
+      const result = await this.transcription.transcribe(path, offsetSeconds, sampleSeconds);
+      signal?.throwIfAborted();
+      return result;
+    });
+  }
+
   async providerHealth() {
     const [ai, transcription] = await Promise.all([this.ai.health(), this.transcription.health()]);
     return { ai, transcription };
