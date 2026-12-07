@@ -228,7 +228,7 @@ describe('RequestVerificationService against the configured threshold', () => {
   it('holds a metadata match when AI content verification reports a mismatch', async () => {
     const { ingest, finalizeService, fulfillment, dock } = makeService(70);
     dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
-    await ingest(100);
+    await ingest();
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
     expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), 'AI content verification: mismatch');
   });
