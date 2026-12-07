@@ -99,6 +99,7 @@ describe('AppInfoService', () => {
       const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity);
       const info = await service.getAppInfo();
       expect(info.features).toEqual([...SERVER_FEATURES]);
+      expect(info.productName).toBe('TomeWard');
       expect(info.features).toEqual(
         expect.arrayContaining([
           'annotation-stars',
@@ -108,6 +109,11 @@ describe('AppInfoService', () => {
           'bookmark-edit',
           'author-metadata-match',
           'read-along-filter',
+          'tomeward-native-requests',
+          'tomeward-content-verification',
+          'tomeward-verification-controls',
+          'tomeward-chapter-health',
+          'tomeward-library-integrity',
         ]),
       );
     });

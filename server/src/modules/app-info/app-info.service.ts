@@ -49,6 +49,7 @@ export class AppInfoService implements OnApplicationBootstrap {
 
     return {
       ...(instanceId ? { instanceId } : {}),
+      productName: 'TomeWard',
       version,
       updateAvailable: this.updateAvailable,
       latestVersion: this.latestVersion,
