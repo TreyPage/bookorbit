@@ -59,6 +59,26 @@ describe('RequestReviewPanel', () => {
     expect(text).not.toContain('Not set')
   })
 
+  it('shows saved AI mismatch evidence without triggering an action', () => {
+    const wrapper = render({
+      heldOnRequest: true,
+      contentVerification: {
+        status: 'mismatch',
+        detectedTitle: 'Different book',
+        detectedAuthor: 'Different author',
+        confidence: 0.95,
+        explanation: 'Identity differs',
+        evidence: [{ label: 'Opening', text: 'Extracted title page' }],
+        verifiedAt: '2026-01-01T00:00:00Z',
+      },
+    })
+    expect(wrapper.text()).toContain('Content mismatch')
+    expect(wrapper.text()).toContain('95% confidence')
+    expect(wrapper.text()).toContain('Extracted title page')
+    expect(wrapper.text()).toContain('File it anyway')
+    expect(wrapper.emitted('discard')).toBeUndefined()
+  })
+
   it('lists what landed with its size', () => {
     const text = render().text()
 
