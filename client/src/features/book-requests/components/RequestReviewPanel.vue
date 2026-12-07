@@ -43,10 +43,9 @@ const headline = computed(() => {
  * "File it anyway" is an override, which is the wrong word for an import that passed and is only
  * waiting because whoever sent it asked to look first.
  */
-const fileIsOverride = computed(
-  () =>
-    !props.review.heldOnRequest || verification.value?.passed === false || (contentVerification.value != null && contentVerification.value.status !== 'match'),
-)
+const contentConfidence = computed(() => formatNumber(Math.round((contentVerification.value?.confidence ?? 0) * 100)))
+const contentNeedsOverride = computed(() => contentVerification.value != null && contentVerification.value.status !== 'match')
+const fileIsOverride = computed(() => !props.review.heldOnRequest || verification.value?.passed === false || contentNeedsOverride.value)
 
 interface EditionRow {
   key: string
@@ -176,11 +175,10 @@ function handleDiscard() {
         <h4 class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{{ t('bookRequests.review.contentTitle') }}</h4>
         <p class="mt-2 text-sm font-medium" :class="contentVerification.status === 'mismatch' ? 'text-destructive' : 'text-foreground'">
           {{ t(`bookRequests.review.contentStatus.${contentVerification.status}`) }}
-          · {{ t('bookRequests.review.contentConfidence', { confidence: formatNumber(Math.round(contentVerification.confidence * 100)) }) }}
         </p>
-        <p class="mt-1 break-words text-sm">
-          {{ contentVerification.detectedTitle ?? t('bookRequests.review.notSet') }} · {{ contentVerification.detectedAuthor ?? t('bookRequests.review.notSet') }}
-        </p>
+        <p class="text-sm">{{ t('bookRequests.review.contentConfidence', { confidence: contentConfidence }) }}</p>
+        <p class="mt-1 break-words text-sm">{{ contentVerification.detectedTitle ?? t('bookRequests.review.notSet') }}</p>
+        <p class="break-words text-sm">{{ contentVerification.detectedAuthor ?? t('bookRequests.review.notSet') }}</p>
         <p class="mt-1 break-words text-sm text-muted-foreground">{{ contentVerification.explanation }}</p>
         <details v-if="contentVerification.evidence.length" class="mt-2 text-sm">
           <summary class="cursor-pointer">{{ t('bookRequests.review.contentEvidence') }}</summary>
