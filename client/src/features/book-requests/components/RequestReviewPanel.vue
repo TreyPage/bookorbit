@@ -27,6 +27,7 @@ const VERDICT_ICONS = { match: Check, mismatch: X, unknown: Minus } as const
 const VERDICT_CLASSES = { match: 'text-muted-foreground', mismatch: 'text-destructive', unknown: 'text-muted-foreground' } as const
 
 const verification = computed(() => props.review.verification)
+const contentVerification = computed(() => props.review.contentVerification)
 /** Both pointers to the dock entry are `on delete set null`, so a hand-filed one leaves nothing. */
 const entryGone = computed(() => props.review.bookDockFileId === null)
 
@@ -42,7 +43,7 @@ const headline = computed(() => {
  * "File it anyway" is an override, which is the wrong word for an import that passed and is only
  * waiting because whoever sent it asked to look first.
  */
-const fileIsOverride = computed(() => !props.review.heldOnRequest || verification.value?.passed === false)
+const fileIsOverride = computed(() => !props.review.heldOnRequest || verification.value?.passed === false || (contentVerification.value != null && contentVerification.value.status !== 'match'))
 
 interface EditionRow {
   key: string
@@ -167,6 +168,23 @@ function handleDiscard() {
           </dd>
         </div>
       </dl>
+
+      <section v-if="contentVerification" class="mt-4 border-t border-border pt-3">
+        <h4 class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{{ t('bookRequests.review.contentTitle') }}</h4>
+        <p class="mt-2 text-sm font-medium" :class="contentVerification.status === 'mismatch' ? 'text-destructive' : 'text-foreground'">
+          {{ t(`bookRequests.review.contentStatus.${contentVerification.status}`) }}
+          · {{ t('bookRequests.review.contentConfidence', { confidence: formatNumber(Math.round(contentVerification.confidence * 100)) }) }}
+        </p>
+        <p class="mt-1 break-words text-sm">{{ contentVerification.detectedTitle ?? t('bookRequests.review.notSet') }} · {{ contentVerification.detectedAuthor ?? t('bookRequests.review.notSet') }}</p>
+        <p class="mt-1 break-words text-sm text-muted-foreground">{{ contentVerification.explanation }}</p>
+        <details v-if="contentVerification.evidence.length" class="mt-2 text-sm">
+          <summary class="cursor-pointer">{{ t('bookRequests.review.contentEvidence') }}</summary>
+          <div v-for="(item, index) in contentVerification.evidence" :key="index" class="mt-2 rounded-md border border-border p-2">
+            <p class="text-xs font-medium">{{ item.label }}</p>
+            <p class="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{{ item.text }}</p>
+          </div>
+        </details>
+      </section>
 
       <template v-if="editionRows.length || showCover">
         <h4 class="mt-4 border-t border-border pt-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
