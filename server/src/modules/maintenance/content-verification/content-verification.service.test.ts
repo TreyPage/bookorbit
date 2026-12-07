@@ -652,6 +652,28 @@ describe('ContentVerificationService', () => {
     expect(result).toMatchObject({ persisted: false, source: 'audiobook' });
   });
 
+  it('expands multipart sampling when the initial identity remains inconclusive', async () => {
+    transcription.transcribe.mockResolvedValue({ transcript: 'Chapter text', sampleSeconds: 30, model: 'faster-whisper' });
+    ai.compare.mockResolvedValue({
+      status: 'inconclusive',
+      detectedTitle: null,
+      detectedAuthor: null,
+      confidence: 0,
+      evidence: null,
+      explanation: 'No identity',
+    });
+    const result = await service.verifyStagedContent({
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      files: Array.from({ length: 9 }, (_, index) => ({ path: `/dock/${index}.mp3`, format: 'mp3', label: `${index}.mp3` })),
+    });
+
+    expect(transcription.transcribe).toHaveBeenCalledWith('/dock/2.mp3');
+    expect(transcription.transcribe).toHaveBeenCalledWith('/dock/6.mp3');
+    expect(transcription.transcribe).toHaveBeenCalledTimes(8);
+    expect(result.status).toBe('inconclusive');
+  });
+
   it('verifies EPUB evidence and stores a result without changing book metadata', async () => {
     const result = await service.verifyFile({ id: 10 } as never, 7);
 
