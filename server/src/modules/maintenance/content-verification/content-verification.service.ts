@@ -13,6 +13,7 @@ import { FileWriteService } from '../../file-write/file-write.service';
 import { LibraryService } from '../../library/library.service';
 import { AudiobookOpeningTranscriptionService, EmptyAudioSampleError } from './audiobook-opening-transcription.service';
 import { ContentVerificationAiService, type ContentVerificationComparison } from './content-verification-ai.service';
+import { inspectAudioIntegrity } from './audio-integrity';
 import { extractEpubContentEvidence } from './epub-content-evidence';
 import { ContentVerificationRepository } from './content-verification.repository';
 
@@ -625,7 +626,7 @@ export class ContentVerificationService {
   private async stagedFingerprint(input: StagedVerificationInput): Promise<string> {
     const fingerprint = createHash('sha256').update(
       JSON.stringify([
-        'staged-v3',
+        'staged-v4',
         input.title.trim(),
         input.authors,
         this.config.get('contentVerification.aiModel'),
@@ -679,7 +680,25 @@ export class ContentVerificationService {
       results.push({ ...comparison, status: this.finalStatus(comparison), source: 'ebook' as const, evidence, models: [] as string[] });
     }
     if (audio.length > 0) {
-      results.push(await this.verifyAudioParts(title, input.authors, audio));
+      const issues: Array<{ label: string; text: string }> = [];
+      for (const part of audio) {
+        const issue = await inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe');
+        if (issue) issues.push({ label: part.label, text: issue });
+      }
+      if (issues.length) {
+        results.push({
+          status: 'mismatch',
+          source: 'audiobook',
+          detectedTitle: null,
+          detectedAuthor: null,
+          confidence: 1,
+          explanation: 'Audiobook structural integrity check failed.',
+          evidence: issues,
+          models: [],
+        });
+      } else {
+        results.push(await this.verifyAudioParts(title, input.authors, audio));
+      }
     }
     if (results.length === 0) throw new BadRequestException('Pre-import content verification supports EPUB ebooks and common audiobook formats');
     const selected = results.find((r) => r.status === 'mismatch') ?? results.find((r) => r.status === 'inconclusive') ?? results[0]!;

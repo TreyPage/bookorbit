@@ -13,6 +13,8 @@ vi.mock('../../../common/utils/file-hash.utils', () => ({
   computeFileHash: vi.fn(),
 }));
 
+vi.mock('./audio-integrity', () => ({ inspectAudioIntegrity: vi.fn().mockResolvedValue(null) }));
+
 vi.mock('./epub-content-evidence', () => ({
   extractEpubContentEvidence: vi.fn(),
 }));
@@ -21,6 +23,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { access, copyFile, link, mkdir, realpath, rmdir, stat, unlink } from 'node:fs/promises';
 import { computeFileHash } from '../../../common/utils/file-hash.utils';
 
+import { inspectAudioIntegrity } from './audio-integrity';
 import { extractEpubContentEvidence } from './epub-content-evidence';
 import { ContentVerificationService } from './content-verification.service';
 
@@ -618,6 +621,22 @@ describe('ContentVerificationService', () => {
     await expect(
       service.previewCorrection({ id: 10 } as never, 7, { targetType: 'new_book', title: 'New Title', author: 'New Author' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('blocks a damaged audio part before transcription', async () => {
+    vi.mocked(inspectAudioIntegrity).mockResolvedValueOnce(null).mockResolvedValueOnce('No audio stream found');
+    const result = await service.verifyStagedContent({
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      files: [
+        { path: '/dock/one.mp3', format: 'mp3', label: 'one.mp3' },
+        { path: '/dock/two.mp3', format: 'mp3', label: 'two.mp3' },
+      ],
+    });
+
+    expect(result.status).toBe('mismatch');
+    expect(result.evidence).toContainEqual({ label: 'two.mp3', text: 'No audio stream found' });
+    expect(transcription.transcribe).not.toHaveBeenCalled();
   });
 
   it('verifies a staged multipart audiobook using distributed opening samples without persisting', async () => {
