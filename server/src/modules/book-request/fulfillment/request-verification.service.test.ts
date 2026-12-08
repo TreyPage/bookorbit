@@ -169,6 +169,7 @@ describe('RequestVerificationService against the configured threshold', () => {
     };
     const dock = {
       discardFile: vi.fn().mockResolvedValue(undefined),
+      requiresRequestContentVerification: vi.fn().mockReturnValue(false),
       verifyForRequest: vi.fn().mockResolvedValue({ status: 'skipped', holdReason: null }),
       getRequestContentVerification: vi.fn().mockResolvedValue(null),
     };
@@ -255,6 +256,34 @@ describe('RequestVerificationService against the configured threshold', () => {
     expect(fulfillment.failDownload).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Quarantined import'), true);
     expect(dock.discardFile).not.toHaveBeenCalled();
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+  });
+
+  it('requires actual content verification even when metadata checking is disabled', async () => {
+    const { ingest, dock, finalizeService, fulfillment } = makeService(70, false);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'error', holdReason: 'Provider unavailable' });
+    await ingest();
+    expect(dock.verifyForRequest).toHaveBeenCalled();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'Provider unavailable');
+  });
+
+  it('fails closed when required verification returns a skipped decision', async () => {
+    const { ingest, dock, finalizeService, fulfillment } = makeService(70, false);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    await ingest();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.stringContaining('Required content'));
+  });
+
+  it('checks actual content before holding a low metadata score in required mode', async () => {
+    const { ingest, dock, finalizeService, fulfillment } = makeService(95);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'match', confidence: 0.99, holdReason: null });
+    await ingest();
+    expect(dock.verifyForRequest).toHaveBeenCalled();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.stringContaining('scored'));
   });
 
   it('files the book when its score clears the configured threshold', async () => {
@@ -431,6 +460,7 @@ describe('RequestVerificationService review surface', () => {
     };
     const dock = {
       discardFile: vi.fn().mockResolvedValue(undefined),
+      requiresRequestContentVerification: vi.fn().mockReturnValue(false),
       verifyForRequest: vi.fn().mockResolvedValue({ status: 'skipped', holdReason: null }),
       getRequestContentVerification: vi.fn().mockResolvedValue(null),
     };

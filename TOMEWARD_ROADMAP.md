@@ -18,7 +18,7 @@ Request Ebook, Audiobook or Both; automatically acquire, verify, repair, organiz
 - [x] 0.2a Gap analysis and consolidation plan.
 - [x] 0.1b Inspect verification API/UI, targeted test coverage, migration journal and baseline CI.
 - [ ] Validate the Phase 0 change in CI (local checkout unavailable).
-- [ ] 0.2b Shared typed staged verification decision implemented in Phase 0 PR; mark complete after CI and merge.
+- [x] 0.2b Shared typed staged verification decision merged in PR #146.
 
 ### Audit snapshot — 2026-12-08
 Baseline main: 351fa19dc9f2438c0b0e687e6d2b85d107be0187. No open PRs at inspection. Source inspection only; tests and production behavior not verified.
@@ -48,6 +48,7 @@ Main 60d68b6af6b45b61fb63576cc69339f0e8da7324: roadmap merged, no open PRs at in
 - Targeted regression tests updated; local execution unavailable (GitHub checkout DNS blocked; Node 22 instead of required 24, pnpm absent). CI is required before completion.
 
 ## Phase 1 — Request automation
+- In progress: required staged policy takes precedence over the request metadata verification toggle; inspect low-score imports before review. Metadata conflicts still hold pending safe correction.
 - [ ] 1.1 Extend persistent fulfillment states and independent format tracking (paired request foundation exists).
 - [ ] 1.2 Extend release scoring, matching, language/edition selection and rejected-release history (scoring foundation exists).
 - [ ] 1.3 Extend retries/backoff and watchdog to verification/import failures; avoid redundant downloads.
@@ -112,4 +113,4 @@ Request → Search → Acquire → Verify → Process → Import → Fulfilled.
 ## Handoff
 Inspect main, open PRs and CI; reconcile this document against code; fix failures; implement next incomplete work packages; open independently mergeable PRs; update status and blockers. Do not restart planning.
 
-Current status: Phase 0 audit and shared decision implementation ready for CI. Next: verify merge and CI, then strict autonomous fulfillment/recovery. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.
+Current status: Phase 0 implementation merged (#146); latest main CI was still running at inspection. Strict request verification changes submitted; next: persistent same-file retry for provider errors and inconclusive results. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.
