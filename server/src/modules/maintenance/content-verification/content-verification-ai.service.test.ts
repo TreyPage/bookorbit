@@ -204,4 +204,12 @@ describe('ContentVerificationAiService', () => {
       await expect(service.compare(input)).resolves.toMatchObject({ status: 'inconclusive' });
     }
   });
+  it.each(['Eleven, Twenty-Two, Sixty-Three', '11-22-63'])('matches numeric date title %s', async (title) => {
+    const evidence = title + ' by Stephen King';
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      status: 'match', detectedTitle: title, detectedAuthor: 'Stephen King', confidence: 0.99, evidence,
+    }) } }] })));
+    await expect(service.compare({ expectedTitle: '11/22/63', expectedAuthors: ['Stephen King'], source: 'audiobook',
+      evidence: [{ label: 'opening', text: evidence }] })).resolves.toMatchObject({ status: 'match' });
+  });
 });
