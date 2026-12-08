@@ -280,6 +280,10 @@ export class ChapterEditorService {
     if (!verification?.isTranscriptionConfigured()) {
       throw new ServiceUnavailableException('Configure the content verification transcription provider first');
     }
+    const startedAt = Date.now();
+    const event = 'chapter_editor.assist';
+    this.logger.log(`[${event}] [start] bookId=${bookId} points=${dto.points.length} discover=${Boolean(dto.discover)}`);
+    try {
     const context = await this.loadContext(bookId);
     this.assertCurrent(context, dto.baseRevision);
     const { tracks, totalDurationMs } = this.timeline(context);
@@ -294,6 +298,7 @@ export class ChapterEditorService {
         ebookTitles = (await this.readEbook(bookId, 'toc', user)).chapters.map((chapter) => chapter.title);
       } catch (error) {
         if (!(error instanceof ConflictException)) throw error;
+        this.logger.warn(`[${event}] bookId=${bookId} ebookToc=unavailable`);
       }
     }
     const windows = this.pauseWindows(context, points, dto.discover ? 60_000 : 10_000);
@@ -301,6 +306,7 @@ export class ChapterEditorService {
     for (const window of windows) {
       signal?.throwIfAborted();
       const analysis = await this.listen(window, signal);
+      this.logger.log(`[${event}] bookId=${bookId} pointMs=${window.pointMs} pauses=${analysis.pauses.length} failed=${analysis.failed}`);
       for (const sampleMs of selectChapterSamples(window.pointMs, analysis.pauses, dto.discover ?? false)) {
         signal?.throwIfAborted();
         const trackIndex = tracks.findIndex(
@@ -319,6 +325,7 @@ export class ChapterEditorService {
             signal,
           );
           const heading = matchSpokenChapter(transcript.transcript, ebookTitles);
+          this.logger.log(`[${event}] bookId=${bookId} sampleMs=${sampleMs} source=${heading?.source ?? 'none'}`);
           candidates.push({
             pointMs: window.pointMs,
             sampleStartMs: sampleMs,
@@ -331,12 +338,18 @@ export class ChapterEditorService {
           });
         } catch (error) {
           if (!(error instanceof EmptyAudioSampleError)) throw error;
+          this.logger.warn(`[${event}] bookId=${bookId} sampleMs=${sampleMs} emptyAudio=true`);
         }
       }
     }
     await this.bookService.verifyBookAccess(bookId, user, 'editor');
     this.assertCurrent(await this.loadContext(bookId), dto.baseRevision);
+    this.logger.log(`[${event}] [end] bookId=${bookId} candidates=${candidates.length} matched=${candidates.filter((item) => item.source !== null).length} durationMs=${Date.now() - startedAt}`);
     return { revision: context.revision, totalDurationMs, ebookTitles, candidates, requiresReview: true as const };
+    } catch (error) {
+      this.logFailure(event, bookId, startedAt, error);
+      throw error;
+    }
   }
 
   /** Pauses near each point, for snapping chapter starts. A window whose audio will not decode is marked failed. */
