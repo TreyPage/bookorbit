@@ -795,8 +795,18 @@ export class ContentVerificationService {
   }
 
   async verifyFile(user: RequestUser, fileId: number, force = true) {
-    return this.serializeVerification(() =>
+    const result = await this.serializeVerification(() =>
       this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId, force)),
+    );
+    if (!result) throw new Error('Full verification returned no result');
+    return result;
+  }
+
+  /** Healthy structure alone is not evidence of bibliographic identity. */
+  async inspectFileIntegrityForSystem(fileId: number) {
+    const user = { id: 0, isSuperuser: true } as RequestUser;
+    return this.serializeVerification(() =>
+      this.fileLock.withLock(`content-verification-file:${fileId}`, () => this.verifyFileUnlocked(user, fileId, false, true)),
     );
   }
 
@@ -814,7 +824,7 @@ export class ContentVerificationService {
     }
   }
 
-  private async verifyFileUnlocked(user: RequestUser, fileId: number, force: boolean) {
+  private async verifyFileUnlocked(user: RequestUser, fileId: number, force: boolean, integrityOnly = false) {
     const file = await this.getAccessibleFile(user, fileId, true);
     const title = file.title?.trim();
     if (!title) throw new BadRequestException('Book metadata must have a title before content can be verified');
@@ -834,7 +844,7 @@ export class ContentVerificationService {
         text: document.text,
       }));
       integrityIssues = (inspection.integrityIssues ?? []).map((text) => ({ label: 'EPUB integrity', text }));
-      if (evidence.length === 0 && !integrityIssues.length) throw new BadRequestException('No readable XHTML content was found in this EPUB');
+      if (evidence.length === 0 && !integrityIssues.length && !integrityOnly) throw new BadRequestException('No readable XHTML content was found in this EPUB');
     } else if (AUDIO_EXTENSIONS.has(extension)) {
       source = 'audiobook';
       const parts = await this.repository.listAudioParts(file.bookId);
@@ -848,16 +858,19 @@ export class ContentVerificationService {
       }
       if (integrityIssues.length) {
         evidence = integrityIssues;
-      } else {
+      } else if (!integrityOnly) {
         audioComparison = await this.verifyAudioParts(title, file.authors, selected, force);
         transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
         evidence = audioComparison.evidence;
+      } else {
+        evidence = [];
       }
     } else {
       throw new BadRequestException('Content verification supports EPUB ebooks and common audiobook formats');
     }
 
     const integrityFailure = integrityIssues.length > 0;
+    if (integrityOnly && !integrityFailure) return null;
     if (integrityFailure) evidence = integrityIssues;
     const comparison = integrityFailure
       ? {

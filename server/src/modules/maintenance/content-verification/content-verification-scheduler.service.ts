@@ -56,6 +56,7 @@ export class ContentVerificationSchedulerService {
   private running = false;
   private pauseRequested = false;
   private providerUnavailable = false;
+  private integrityCursor = 0;
 
   constructor(
     private readonly repository: ContentVerificationRepository,
@@ -159,16 +160,17 @@ export class ContentVerificationSchedulerService {
   }
 
   private async processBatch(manual: boolean): Promise<void> {
-    if (!this.verification.isAiConfigured()) {
-      this.logger.debug('[content-verification.background] skipped: AI provider not configured');
-      return;
-    }
     const schedule = await this.getSchedule();
     if (await this.shouldStop(manual)) return;
+    if (!this.verification.isAiConfigured()) {
+      await this.runIntegrityBatch(manual, schedule);
+      return;
+    }
     const health = await this.verification.providerHealth();
     this.providerUnavailable = health.ai.healthy === false;
     if (this.providerUnavailable) {
-      this.logger.warn('[content-verification.background] skipped: AI provider unhealthy');
+      this.logger.warn('[content-verification.background] AI provider unhealthy; checking structure only');
+      await this.runIntegrityBatch(manual, schedule);
       return;
     }
     const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
@@ -206,6 +208,27 @@ export class ContentVerificationSchedulerService {
       } finally {
         clearInterval(heartbeat);
       }
+    }
+  }
+
+  private async runIntegrityBatch(manual: boolean, schedule: ContentVerificationSchedule): Promise<void> {
+    const candidates = await this.repository.listPendingCandidates(this.integrityCursor, schedule.batchSize, true);
+    if (!candidates.length) {
+      this.integrityCursor = 0;
+      return;
+    }
+    for (const [index, candidate] of candidates.entries()) {
+      if (index > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
+      if (await this.shouldStop(manual)) break;
+      const started = Date.now();
+      try {
+        const result = await this.verification.inspectFileIntegrityForSystem(candidate.fileId);
+        this.logger.log(`[content-verification.integrity-only] fileId=${candidate.fileId} status=${result?.status ?? 'no_confirmed_damage'} durationMs=${Date.now() - started}`);
+      } catch (error) {
+        const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
+        this.logger.warn(`[content-verification.integrity-only] fileId=${candidate.fileId} error="${message}"`);
+      }
+      this.integrityCursor = candidate.fileId;
     }
   }
 
