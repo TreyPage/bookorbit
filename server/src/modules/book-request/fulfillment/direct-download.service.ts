@@ -221,10 +221,13 @@ export class DirectDownloadService {
     // Deliberately not awaited: `add` hands the work over the way a torrent client does, and the
     // poll loop is what reports on it from here.
     const task = this.run(downloadId, clientKey, url, target, controller.signal, offset, validator, expectedBytes)
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         if (controller.signal.aborted) return;
         const message = error instanceof Error ? error.message : String(error);
         const current = this.progress.get(clientKey);
+        // A retry may start as soon as the poller sees failure. Clean staging first.
+        await this.discard(clientKey, directory);
+        if (controller.signal.aborted) return;
         this.progress.set(clientKey, {
           state: 'failed',
           downloadedBytes: current?.downloadedBytes ?? offset,
@@ -236,9 +239,11 @@ export class DirectDownloadService {
         this.logger.warn(`[direct_download.fetch] [fail] key=${clientKey} error="${sanitizeLogValue(message)}" - direct download failed`);
       })
       .finally(async () => {
-        this.controllers.delete(clientKey);
-        this.tasks.delete(clientKey);
-        if (this.progress.get(clientKey)?.state !== 'completed') await this.discard(clientKey, directory);
+        if (controller.signal.aborted && this.progress.get(clientKey)?.state !== 'completed') await this.discard(clientKey, directory);
+        if (this.controllers.get(clientKey) === controller) {
+          this.controllers.delete(clientKey);
+          this.tasks.delete(clientKey);
+        }
       });
     this.tasks.set(clientKey, task);
     void task;
