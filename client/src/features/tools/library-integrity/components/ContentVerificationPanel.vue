@@ -77,13 +77,17 @@ const correctionMetadataNotice = ref('')
 let correctionSearchTimer: ReturnType<typeof setTimeout> | undefined
 let correctionSearchGeneration = 0
 let statusRefresh: ReturnType<typeof setInterval> | undefined
+let statusLoading = false
 
 async function loadJobStatus(): Promise<void> {
-  if (!props.canMonitor) return
+  if (!props.canMonitor || statusLoading) return
+  statusLoading = true
   try {
     jobStatus.value = await getContentVerificationJobStatus()
   } catch {
     // Keep the file list usable when background status is temporarily unavailable.
+  } finally {
+    statusLoading = false
   }
 }
 
@@ -101,19 +105,15 @@ async function load(): Promise<void> {
   }
 }
 
+async function refreshPanel(): Promise<void> {
+  await Promise.all([load(), loadJobStatus()])
+}
+
 async function startBatch(): Promise<void> {
   startingBatch.value = true
   try {
     jobStatus.value = await startContentVerificationBatch()
-    if (statusRefresh) clearInterval(statusRefresh)
-    statusRefresh = setInterval(async () => {
-      await loadJobStatus()
-      if (jobStatus.value?.status !== 'running' && statusRefresh) {
-        clearInterval(statusRefresh)
-        statusRefresh = undefined
-        await load()
-      }
-    }, 3000)
+    await loadJobStatus()
   } catch {
     error.value = true
   } finally {
@@ -335,6 +335,11 @@ function nextPage(): void {
 onMounted(() => {
   void load()
   void loadJobStatus()
+  statusRefresh = setInterval(async () => {
+    const wasRunning = jobStatus.value?.status === 'running'
+    await loadJobStatus()
+    if (wasRunning && jobStatus.value?.status !== 'running') await load()
+  }, 3000)
 })
 
 onUnmounted(() => {
@@ -366,7 +371,7 @@ onUnmounted(() => {
           v-if="canStart"
           size="sm"
           variant="outline"
-          :disabled="startingBatch || jobStatus?.status === 'running' || jobStatus?.status === 'waiting_for_provider'"
+          :disabled="startingBatch || jobStatus?.status === 'running'"
           @click="startBatch"
         >
           {{
@@ -375,7 +380,7 @@ onUnmounted(() => {
               : t('tools.libraryIntegrity.contentVerification.background.run')
           }}
         </Button>
-        <Button size="sm" variant="outline" :disabled="loading" @click="load">
+        <Button size="sm" variant="outline" :disabled="loading" @click="refreshPanel">
           {{ t('tools.libraryIntegrity.contentVerification.refresh') }}
         </Button>
       </div>

@@ -52,6 +52,14 @@ describe('ContentVerificationSchedulerService', () => {
     expect(verification.verifyFileForSystem).not.toHaveBeenCalled();
   });
 
+  it('does not report an interrupted database claim as a live batch', async () => {
+    const { service, repo } = setup();
+    repo.jobCounts.mockResolvedValueOnce({
+      matches: 0, mismatches: 0, inconclusive: 0, errors: 0, queued: 0, processing: 1, lastRunAt: null, lastError: null,
+    });
+    expect((await service.getStatus()).status).toBe('idle');
+  });
+
   it('claims and completes persistent jobs', async () => {
     const { service, repo, job } = setup();
     await service.runBatch(true);

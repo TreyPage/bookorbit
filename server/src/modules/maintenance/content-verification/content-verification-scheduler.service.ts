@@ -78,7 +78,7 @@ export class ContentVerificationSchedulerService {
       total: counts.matches + counts.mismatches + counts.inconclusive + counts.errors + counts.queued + counts.processing + pending,
       processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
       status:
-        this.running || counts.processing > 0
+        this.running
           ? 'running'
           : this.verification.isAiConfigured() && !this.providerUnavailable
             ? 'idle'
@@ -160,12 +160,14 @@ export class ContentVerificationSchedulerService {
   }
 
   private async processBatch(manual: boolean): Promise<void> {
+    await this.repository.recoverJobs();
     const schedule = await this.getSchedule();
     if (await this.shouldStop(manual)) return;
     if (!this.verification.isAiConfigured()) {
       await this.runIntegrityBatch(manual, schedule);
       return;
     }
+    this.logger.log('[content-verification.background] checking provider health');
     const health = await this.verification.providerHealth();
     this.providerUnavailable = health.ai.healthy === false;
     if (this.providerUnavailable) {
@@ -174,7 +176,6 @@ export class ContentVerificationSchedulerService {
       return;
     }
     const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
-    await this.repository.recoverJobs();
     const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
     await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
     if (manual || candidates.length) {
