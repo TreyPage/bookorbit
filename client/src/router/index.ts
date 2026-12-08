@@ -686,7 +686,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: 'library-integrity/content-verification',
             name: 'tools-library-integrity-content-verification',
-            component: () => import('@/features/tools/library-integrity/views/ContentVerificationView.vue'),
+            redirect: { name: 'tools-ai' },
             meta: { title: () => t('tools.libraryIntegrity.contentVerification.title') },
           },
           {
