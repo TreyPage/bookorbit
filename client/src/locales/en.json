@@ -111,7 +111,7 @@
           "label": "Style",
           "hint": "The overall look of the app. Mode, accent, corners and background keep their settings.",
           "bookorbit": {
-            "label": "Tomeward",
+            "label": "BookOrbit",
             "description": "Tinted surfaces, glass panels and serif headings."
           },
           "nostalgia": {
@@ -10246,10 +10246,10 @@
       "trigger": "Legal notices",
       "title": "About Tomeward",
       "description": "Tomeward attribution, licensing, and source code.",
-      "poweredBy": "Powered by Tomeward",
-      "originalDevelopment": "This software contains material originally developed as Tomeward.",
+      "poweredBy": "Powered by BookOrbit",
+      "originalDevelopment": "This software contains material originally developed as BookOrbit.",
       "copyright": "Copyright (C) 2025-2026 neon.",
-      "contributors": "Additional copyright is held by the respective Tomeward contributors.",
+      "contributors": "Additional copyright is held by the respective BookOrbit contributors.",
       "licenseSummary": "Licensed under the GNU Affero General Public License, version 3 only, with additional terms. This software is provided without warranty. You may redistribute and modify it under those terms.",
       "sourceCode": "Source code",
       "license": "AGPLv3 license",
