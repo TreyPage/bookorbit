@@ -129,7 +129,9 @@ export class AudiobookOpeningTranscriptionService {
     const started = Date.now();
     this.logger.log(`[content-verification.stt] extracting sample offsetSeconds=${offsetSeconds} sampleSeconds=${sampleSeconds}`);
     const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds).catch((error: unknown) => {
-      this.logger.warn(`[content-verification.stt] extraction failed durationMs=${Date.now() - started} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
+      this.logger.warn(
+        `[content-verification.stt] extraction failed durationMs=${Date.now() - started} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
+      );
       throw error;
     });
     this.logger.log(`[content-verification.stt] extraction completed durationMs=${Date.now() - started} bytes=${audio.length}`);
@@ -165,7 +167,9 @@ export class AudiobookOpeningTranscriptionService {
       this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
       return { transcript, sampleSeconds, offsetSeconds, model };
     } catch (error) {
-      this.logger.warn(`[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
+      this.logger.warn(
+        `[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
+      );
       throw error;
     }
   }
