@@ -808,6 +808,7 @@ export class ContentVerificationService {
     let source: 'ebook' | 'audiobook';
     let evidence: Array<{ label: string; text: string }>;
     let transcriptionModel: string | null = null;
+    let integrityIssues: Array<{ label: string; text: string }> = [];
     let audioComparison: Awaited<ReturnType<ContentVerificationService['verifyAudioParts']>> | null = null;
 
     if (extension === '.epub') {
@@ -817,7 +818,8 @@ export class ContentVerificationService {
         label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
         text: document.text,
       }));
-      if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
+      integrityIssues = (inspection.integrityIssues ?? []).map((text) => ({ label: 'EPUB integrity', text }));
+      if (evidence.length === 0 && !integrityIssues.length) throw new BadRequestException('No readable XHTML content was found in this EPUB');
     } else if (AUDIO_EXTENSIONS.has(extension)) {
       source = 'audiobook';
       const parts = await this.repository.listAudioParts(file.bookId);
@@ -825,25 +827,45 @@ export class ContentVerificationService {
         parts.length > 1 && parts[0]?.path === file.absolutePath
           ? parts.map((part) => ({ path: part.path, label: basename(part.path) }))
           : [{ path: file.absolutePath, label: basename(file.absolutePath) }];
-      audioComparison = await this.verifyAudioParts(title, file.authors, selected, force);
-      transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
-      evidence = audioComparison.evidence;
+      for (const part of selected) {
+        const issue = await inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe');
+        if (issue) integrityIssues.push({ label: part.label, text: issue });
+      }
+      if (integrityIssues.length) {
+        evidence = integrityIssues;
+      } else {
+        audioComparison = await this.verifyAudioParts(title, file.authors, selected, force);
+        transcriptionModel = [...new Set(audioComparison.models)].join(' + ') || null;
+        evidence = audioComparison.evidence;
+      }
     } else {
       throw new BadRequestException('Content verification supports EPUB ebooks and common audiobook formats');
     }
 
-    const comparison =
-      audioComparison ??
-      (await this.ai.compare({
-        expectedTitle: title,
-        expectedAuthors: file.authors,
-        source,
-        evidence,
-        force,
-      }));
+    const integrityFailure = integrityIssues.length > 0;
+    if (integrityFailure) evidence = integrityIssues;
+    const comparison = integrityFailure
+      ? {
+          status: 'mismatch' as const,
+          detectedTitle: null,
+          detectedAuthor: null,
+          confidence: 1,
+          evidence: null,
+          explanation: 'File structural integrity check failed.',
+        }
+      : (audioComparison ??
+        (await this.ai.compare({
+          expectedTitle: title,
+          expectedAuthors: file.authors,
+          source,
+          evidence,
+          force,
+        })));
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
-    const status = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
-    const model = transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
+    const identityStatus = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
+    const status = integrityFailure ? 'mismatch' : identityStatus;
+    const identityModel = transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
+    const model = integrityFailure ? 'structural-integrity' : identityModel;
     const result = await this.repository.saveResult({
       bookFileId: file.fileId,
       fileHash: file.fileHash,
