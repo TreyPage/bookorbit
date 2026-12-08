@@ -412,7 +412,16 @@ export class ContentVerificationRepository {
         isNull(bookFiles.sortOrder),
         eq(bookFiles.sortOrder, 0),
       ),
-      or(isNull(bookContentVerifications.id), this.staleIdentity(), eq(bookContentVerifications.reviewStatus, 'needs_recheck')),
+      or(
+        isNull(bookContentVerifications.id),
+        this.staleIdentity(),
+        eq(bookContentVerifications.reviewStatus, 'needs_recheck'),
+        and(
+          eq(bookContentVerifications.status, 'match'),
+          isNull(bookContentVerifications.reviewStatus),
+          sql`${bookContentVerifications.verifiedAt} < now() - interval '30 days'`,
+        ),
+      ),
     );
   }
 

@@ -18,3 +18,7 @@ The existing /maintenance/content-verification/background/status and /run routes
 GET /book-dock/files/:id/verify-content returns the saved result for the current staged identity, or null when stale. POST on the same path verifies or reuses a matching result.
 
 Provider health: GET /maintenance/content-verification/background/providers probes configured model endpoints (404/405 means unknown, not offline). Background verification leaves jobs queued during a confirmed provider outage. GET /maintenance/content-verification/:fileId/history returns up to 100 recent verification and job audit snapshots. Status also includes pending and total counts. Identity extraction is cached independently of the expected book for seven days; manual library verification bypasses that cache. Migration 0148 marks older verification rows stale because they lack the new unit fingerprint; scheduled rechecks preserve the previous results in history.
+
+### Recurring library verification
+
+Successful, unreviewed verification results become eligible for another scheduled check after 30 days. The existing maintenance window, batch size, provider requirements, pause state and job retry limits still apply. Reviewed findings and unresolved mismatches are not reopened solely because of age. No files are modified or deleted by this recurring check.
