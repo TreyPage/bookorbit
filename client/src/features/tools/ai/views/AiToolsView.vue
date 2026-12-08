@@ -14,9 +14,6 @@ import {
   fetchVerificationQueue,
   fetchVerificationSchedule,
   metadataIssues,
-  parseChapterPoints,
-  previewChapters,
-  type ChapterCandidate,
   type IdentityEvidence,
   type MetadataHealthRow,
   type MetadataIssue,
@@ -55,15 +52,6 @@ const evidence = ref<IdentityEvidence[] | null>(null)
 const suggestions = ref<Suggestions | null>(null)
 const detailBusy = ref(false)
 let detailGeneration = 0
-const bookId = ref<number | null>(null)
-const points = ref('0')
-const discover = ref(false)
-const chapterBusy = ref(false)
-const chapterError = ref('')
-const chapterResults = ref<ChapterCandidate[] | null>(null)
-const chapterResultBookId = ref<number | null>(null)
-let chapterAbort: AbortController | undefined
-
 async function pollQueue() {
   if (!active || !canMonitor.value || polling || queueBusy.value) return
   polling = true
@@ -112,10 +100,6 @@ function clearDetails() {
   evidence.value = null
   suggestions.value = null
   detailBusy.value = false
-}
-function selectChapterBook(id: number) {
-  bookId.value = id
-  chapterResults.value = null
 }
 
 function changeMetadataPage(delta: number) {
@@ -174,36 +158,10 @@ async function findSuggestions(fileId: number) {
     if (generation === detailGeneration) detailBusy.value = false
   }
 }
-async function assist() {
-  const id = bookId.value
-  const offsets = parseChapterPoints(points.value)
-  chapterResults.value = null
-  if (!id || !Number.isSafeInteger(id) || id < 1 || !offsets?.length) {
-    chapterError.value = t('tools.ai.invalidPoints')
-    return
-  }
-  const controller = new AbortController()
-  chapterAbort = controller
-  chapterBusy.value = true
-  chapterError.value = ''
-  try {
-    const result = await previewChapters(id, offsets, discover.value, controller.signal)
-    if (!controller.signal.aborted) {
-      chapterResults.value = result.candidates
-      chapterResultBookId.value = id
-    }
-  } catch {
-    if (!controller.signal.aborted) chapterError.value = t('tools.ai.error')
-  } finally {
-    if (chapterAbort === controller) chapterBusy.value = false
-  }
-}
 function stop() {
   active = false
   if (timer) clearInterval(timer)
   timer = undefined
-  chapterAbort?.abort()
-  chapterBusy.value = false
 }
 onActivated(() => {
   active = true
@@ -293,13 +251,7 @@ onUnmounted(stop)
           <Button size="sm" variant="outline" :disabled="detailBusy || listBusy" @click="openEvidence(row.bookId)">{{
             t('tools.ai.evidence')
           }}</Button>
-          <Button
-            size="sm"
-            variant="outline"
-            :disabled="chapterBusy"
-            @click="selectChapterBook(row.bookId)"
-            >{{ t('tools.ai.chapterAssist') }}</Button
-          >
+          <RouterLink :to="{ name: 'tools-chapter-health' }" class="text-sm underline">{{ t('tools.ai.chapterAssist') }}</RouterLink>
         </div>
         <div v-if="selectedBook === row.bookId" class="space-y-2 rounded bg-muted/40 p-3 text-sm">
           <p v-if="detailBusy">{{ t('tools.ai.loading') }}</p>
@@ -350,40 +302,6 @@ onUnmounted(stop)
         >
       </div>
     </section>
-    <section v-if="canEdit" class="space-y-3 rounded-lg border border-border bg-card p-4">
-      <h2 class="font-semibold">{{ t('tools.ai.chapterAssist') }}</h2>
-      <p class="text-sm">{{ t('tools.ai.reviewRequired') }}</p>
-      <form class="space-y-2" @submit.prevent="assist">
-        <label class="block text-sm"
-          >{{ t('tools.ai.bookId') }}
-          <input v-model.number="bookId" type="number" min="1" :disabled="chapterBusy" class="rounded border border-input bg-background p-2"
-        /></label>
-        <label class="block text-sm"
-          >{{ t('tools.ai.points') }} <input v-model="points" :disabled="chapterBusy" class="rounded border border-input bg-background p-2"
-        /></label>
-        <label class="flex items-center gap-2 text-sm"
-          ><input v-model="discover" type="checkbox" :disabled="chapterBusy" />{{ t('tools.ai.discover') }}</label
-        >
-        <Button size="sm" type="submit" :disabled="chapterBusy">{{ t(chapterBusy ? 'tools.ai.loading' : 'tools.ai.preview') }}</Button>
-        <Button v-if="chapterBusy" size="sm" variant="outline" type="button" @click="chapterAbort?.abort()">{{ t('common.cancel') }}</Button>
-      </form>
-      <p v-if="chapterError" role="alert" class="text-destructive">{{ chapterError }}</p>
-      <p v-if="chapterResults?.length === 0">{{ t('tools.ai.empty') }}</p>
-      <article
-        v-for="candidate in chapterResults"
-        :key="candidate.pointMs + ':' + candidate.sampleStartMs"
-        class="border-t border-border pt-2 text-sm"
-      >
-        <p>{{ candidate.title || t('tools.ai.noHeading') }}</p>
-        <p>{{ t('tools.ai.sample', { start: candidate.sampleStartMs / 1000, end: candidate.sampleEndMs / 1000 }) }}</p>
-        <p>{{ candidate.evidence }}</p>
-      </article>
-      <RouterLink
-        v-if="chapterResults && chapterResultBookId"
-        :to="{ name: 'book-detail', params: { bookId: chapterResultBookId }, query: { tab: 'chapters' } }"
-        class="text-sm underline"
-        >{{ t('tools.ai.openBook') }}</RouterLink
-      >
-    </section>
+
   </div>
 </template>
