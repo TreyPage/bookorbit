@@ -114,6 +114,21 @@ function clearDetails() {
   suggestions.value = null
   detailBusy.value = false
 }
+function selectChapterBook(id: number) {
+  bookId.value = id
+  chapterResults.value = null
+}
+
+function changeMetadataPage(delta: number) {
+  page.value += delta
+  void loadMetadata()
+}
+
+function resetMetadataPage() {
+  page.value = 1
+  void loadMetadata()
+}
+
 async function loadMetadata() {
   if (!canEdit.value || listBusy.value) return
   clearDetails()
@@ -253,10 +268,7 @@ onUnmounted(stop)
             v-model="issue"
             :disabled="listBusy"
             class="rounded border border-input bg-background p-2"
-            @change="
-              page = 1
-              loadMetadata()
-            "
+            @change="resetMetadataPage"
           >
             <option value="all">{{ t('tools.ai.all') }}</option>
             <option v-for="key in metadataIssues" :key="key" :value="key">{{ t('tools.ai.' + key) }}</option>
@@ -288,10 +300,7 @@ onUnmounted(stop)
             size="sm"
             variant="outline"
             :disabled="chapterBusy"
-            @click="
-              bookId = row.bookId
-              chapterResults = null
-            "
+            @click="selectChapterBook(row.bookId)"
             >{{ t('tools.ai.chapterAssist') }}</Button
           >
         </div>
@@ -331,10 +340,7 @@ onUnmounted(stop)
           size="sm"
           variant="outline"
           :disabled="page <= 1 || listBusy"
-          @click="
-            page--
-            loadMetadata()
-          "
+          @click="changeMetadataPage(-1)"
           >{{ t('tools.ai.previous') }}</Button
         >
         <span>{{ t('tools.ai.page', { page }) }}</span>
@@ -342,10 +348,7 @@ onUnmounted(stop)
           size="sm"
           variant="outline"
           :disabled="page * 20 >= total || listBusy"
-          @click="
-            page++
-            loadMetadata()
-          "
+          @click="changeMetadataPage(1)"
           >{{ t('tools.ai.next') }}</Button
         >
       </div>
