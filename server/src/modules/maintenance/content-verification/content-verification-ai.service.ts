@@ -160,6 +160,11 @@ function enforceBibliographicIdentity(input: ContentVerificationInput, compariso
     return inconclusive('The detected title is missing or unsupported by the supplied evidence.');
   }
   const author = comparison.detectedAuthor;
+  // A separate title excerpt must also support the author; incidental mentions are not enough.
+  if (!contains(normalizedQuote, normalizeIdentity(title)) &&
+      (!author || !supplied.some((text) => contains(text, normalizeIdentity(title)) && contains(text, normalizeIdentity(author))))) {
+    return inconclusive('The title and author could not be linked in the supplied evidence.');
+  }
   if (author && !supplied.some((text) => contains(text, normalizeIdentity(author)))) {
     return inconclusive('The detected author is unsupported by the supplied evidence.');
   }
