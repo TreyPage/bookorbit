@@ -128,6 +128,27 @@ export class BookRequestDownloadRepository {
     return row;
   }
 
+  async findDueVerificationRetries(prefix: string, cutoff: Date, limit: number): Promise<BookRequestDownloadRow[]> {
+    const rows = await this.db
+      .select({ download: bookRequestDownloads })
+      .from(bookRequestDownloads)
+      .innerJoin(bookRequests, eq(bookRequests.id, bookRequestDownloads.requestId))
+      .where(
+        and(
+          eq(bookRequestDownloads.status, 'importing'),
+          eq(bookRequests.status, 'importing'),
+          eq(bookRequests.bookDockFileId, bookRequestDownloads.bookDockFileId),
+          eq(bookRequestDownloads.holdForReview, false),
+          isNotNull(bookRequestDownloads.bookDockFileId),
+          lt(bookRequestDownloads.updatedAt, cutoff),
+          sql`starts_with(${bookRequestDownloads.errorMessage}, ${prefix})`,
+        ),
+      )
+      .orderBy(bookRequestDownloads.updatedAt, bookRequestDownloads.id)
+      .limit(limit);
+    return rows.map((row) => row.download);
+  }
+
   async findByBookDockFileId(fileId: number): Promise<BookRequestDownloadRow | undefined> {
     const [row] = await this.db
       .select()
