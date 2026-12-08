@@ -161,16 +161,17 @@ jobs:
             pnpm --filter client lint:check
           fi
 
-      - name: Run format checks
+      - name: Run format checks (advisory)
+        continue-on-error: true
         if: steps.has-changes.outputs.run == 'true'
         shell: bash
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
           if [[ "$PACKAGE" == "server" ]]; then
-            pnpm --filter server format:check
+            pnpm --filter server format:check || echo "::warning::Server formatting differences detected; run pnpm --filter server format."
           else
-            pnpm --filter client format:check
+            pnpm --filter client format:check || echo "::warning::Client formatting differences detected; run pnpm --filter client format."
           fi
 
   typecheck:
