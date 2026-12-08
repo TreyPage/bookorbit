@@ -182,6 +182,8 @@ describe('RequestVerificationService against the configured threshold', () => {
         bookDockFileId: 100,
         holdForReview: overrides.holdForReview ?? false,
       } as BookRequestDownloadRow),
+      findDueVerificationRetries: vi.fn().mockResolvedValue([]),
+      touch: vi.fn().mockResolvedValue(1),
       update: vi.fn().mockResolvedValue(undefined),
       updateIf: vi.fn().mockImplementation((id: number, _expected: unknown, patch: Record<string, unknown>) => Promise.resolve({ id, ...patch })),
     };
@@ -227,7 +229,7 @@ describe('RequestVerificationService against the configured threshold', () => {
       await new Promise((resolve) => setImmediate(resolve));
     };
 
-    return { ingest, finalizeService, downloads, requests, notifier, fulfillment, dock, dockRepo, settings };
+    return { service, ingest, finalizeService, downloads, requests, notifier, fulfillment, dock, dockRepo, settings };
   }
 
   it('holds a metadata match when AI content verification reports a mismatch', async () => {
@@ -266,6 +268,36 @@ describe('RequestVerificationService against the configured threshold', () => {
     expect(dock.verifyForRequest).toHaveBeenCalled();
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
     expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'Provider unavailable');
+  });
+
+  it('persists a bounded retry for a transient strict verification failure', async () => {
+    const { ingest, dock, dockRepo, settings, downloads, fulfillment, finalizeService } = makeService(70);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    settings.get.mockResolvedValue({ verificationEnabled: true, verificationThreshold: 70, autoRetryEnabled: true } as never);
+    dockRepo.findById.mockResolvedValue({ id: 100, fetchedMetadata: metadata(), autoFinalizeSuppressed: true } as never);
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'error', holdReason: 'Provider unavailable' });
+    await ingest();
+    expect(downloads.updateIf).toHaveBeenCalledWith(
+      11,
+      ['importing'],
+      expect.objectContaining({ errorMessage: 'Verification retry 1: Provider unavailable' }),
+    );
+    expect(fulfillment.failDownload).not.toHaveBeenCalled();
+    expect(fulfillment.holdForReview).not.toHaveBeenCalled();
+    expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
+  });
+
+  it('resumes a persisted retry against the same staged file', async () => {
+    const { service, dock, downloads, requests, finalizeService } = makeService(70);
+    const attempt = { id: 11, requestId: 7, status: 'importing', bookDockFileId: 100, errorMessage: 'Verification retry 1: Provider unavailable' } as BookRequestDownloadRow;
+    downloads.findDueVerificationRetries.mockResolvedValue([attempt]);
+    downloads.findByBookDockFileId.mockResolvedValue(attempt);
+    requests.findById.mockResolvedValue({ request: { ...request(), id: 7, status: 'importing', bookDockFileId: 100, targetLibraryId: 2, targetFolderId: 3 } } as never);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'match', confidence: 0.99, holdReason: null });
+    await service.retryStagedVerification();
+    expect(dock.verifyForRequest).toHaveBeenCalledWith(100, 'Dune', ['Frank Herbert']);
+    expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
   });
 
   it('fails closed when required verification returns a skipped decision', async () => {

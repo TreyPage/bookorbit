@@ -29,6 +29,7 @@ import {
   sameSeriesPosition,
 } from '../../../common/text-match/series-position-match';
 import { mainTitlePart, symmetricTitleSimilarity } from '../../../common/text-match/title-match';
+import { SystemCron } from '../../../common/decorators/system-cron.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import type { BookRequestDownloadRow, BookRequestRow } from '../../../db/schema';
@@ -57,6 +58,16 @@ const DEFAULT_VERIFICATION_THRESHOLD = DEFAULT_BOOK_REQUEST_AUTOMATION_SETTINGS.
 
 /** Prose for the stored reason and the notification. The drawer reads `heldOnRequest` instead. */
 const HELD_ON_REQUEST_REASON = 'the release was sent to be reviewed before it is filed';
+
+const VERIFICATION_RETRY_PREFIX = 'Verification retry ';
+const VERIFICATION_RETRY_LIMIT = 3;
+const VERIFICATION_RETRY_INTERVAL_MS = 5 * 60_000;
+const VERIFICATION_RETRY_BATCH_SIZE = 5;
+
+function verificationRetryCount(message: string | null): number {
+  const match = /^Verification retry ([1-3]): /.exec(message ?? '');
+  return match ? Number(match[1]) : 0;
+}
 
 const TITLE_WEIGHT = 0.7;
 const AUTHOR_WEIGHT = 0.3;
@@ -91,6 +102,8 @@ export class RequestVerificationService implements OnModuleInit {
   private readonly logger = new Logger(RequestVerificationService.name);
   /** The tail of each pair's filing turns, so the two halves never file at the same time. */
   private readonly pairFilings = new Map<number, Promise<void>>();
+  private readonly activeVerifications = new Set<number>();
+  private retrySweepRunning = false;
 
   constructor(
     private readonly events: BookDockEventsService,
@@ -115,16 +128,57 @@ export class RequestVerificationService implements OnModuleInit {
     });
   }
 
-  private async handleIngested(fileId: number): Promise<void> {
+  @SystemCron('*/5 * * * *')
+  async retryStagedVerification(): Promise<void> {
+    if (this.retrySweepRunning) return;
+    this.retrySweepRunning = true;
+    try {
+      const due = await this.downloads.findDueVerificationRetries(
+        VERIFICATION_RETRY_PREFIX,
+        new Date(Date.now() - VERIFICATION_RETRY_INTERVAL_MS),
+        VERIFICATION_RETRY_BATCH_SIZE,
+      );
+      for (const attempt of due) {
+        if (attempt.bookDockFileId === null) continue;
+        try {
+          await this.handleIngested(attempt.bookDockFileId, true);
+        } catch (error) {
+          this.logger.warn(
+            `[book_request.verify.retry] [fail] downloadId=${attempt.id} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}"`,
+          );
+        }
+      }
+    } finally {
+      this.retrySweepRunning = false;
+    }
+  }
+
+  private async handleIngested(fileId: number, retry = false): Promise<void> {
+    if (this.activeVerifications.has(fileId)) return;
+    this.activeVerifications.add(fileId);
+    try {
+      await this.verifyIngested(fileId, retry);
+    } finally {
+      this.activeVerifications.delete(fileId);
+    }
+  }
+
+  private async verifyIngested(fileId: number, retry: boolean): Promise<void> {
     // Every dock ingest fires this. Rows nobody requested are not ours and ride the generic path.
     const download = await this.downloads.findByBookDockFileId(fileId);
     if (!download || download.status !== 'importing') return;
+    const retryCount = verificationRetryCount(download.errorMessage);
+    if (retryCount > 0 && !retry) return;
+    if (retry && retryCount === 0) return;
 
     const joined = await this.requests.findById(download.requestId);
     if (!joined) {
       await this.fulfillment.failDownload(download, 'The request this download belongs to no longer exists');
       return;
     }
+
+    if (retry && (joined.request.status !== 'importing' || joined.request.bookDockFileId !== fileId)) return;
+    if (retry && !(await this.downloads.touch([download.id]))) return;
 
     const row = await this.dockRepo.findById(fileId);
     if (!row) {
@@ -175,6 +229,22 @@ export class RequestVerificationService implements OnModuleInit {
     const aiHold = decision.holdReason ?? (strictContentVerification && decision.status !== 'match' ? 'Required content verification did not establish a match.' : null);
     this.logger.log(`[book_request.verify.content] [end] ${context} status=${decision.status} held=${Boolean(aiHold)} durationMs=${Date.now() - started}`);
     if (aiHold) {
+      if (
+        strictContentVerification &&
+        autoRetryEnabled &&
+        !joined.request.automaticRetryPaused &&
+        row.autoFinalizeSuppressed &&
+        (decision.status === 'error' || decision.status === 'inconclusive' || decision.status === 'not_ready') &&
+        retryCount < VERIFICATION_RETRY_LIMIT
+      ) {
+        const next = retryCount + 1;
+        await this.downloads.updateIf(download.id, ['importing'], {
+          errorMessage: `${VERIFICATION_RETRY_PREFIX}${next}: ${aiHold}`,
+          updatedAt: new Date(),
+        });
+        this.gateway.emitChanged();
+        return;
+      }
       if (autoRetryEnabled && autoGrabEnabled && !joined.request.automaticRetryPaused && row.autoFinalizeSuppressed) {
         if (decision.status === 'mismatch' && decision.confidence >= 0.85) {
           this.logger.warn(`[book_request.verify.content] ${context} action=quarantine_and_retry confidence=${decision.confidence}`);
@@ -264,7 +334,7 @@ export class RequestVerificationService implements OnModuleInit {
     if (!filed) {
       // The bytes did become a book, so the attempt is settled either way rather than left for the
       // resume sweep to offer up again every fifteen seconds.
-      await this.downloads.updateIf(download.id, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, { status: 'imported', importedAt: new Date() });
+      await this.downloads.updateIf(download.id, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, { status: 'imported', importedAt: new Date(), errorMessage: null });
       this.logger.warn(
         `[book_request.verify] [fail] requestId=${request.id} downloadId=${download.id} dockFileId=${fileId} bookId=${result.bookId ?? 'none'} - the request was settled while this import was being filed, so the book was filed but the request was left alone`,
       );
@@ -272,7 +342,7 @@ export class RequestVerificationService implements OnModuleInit {
       return { ok: false, reason: 'the request was settled while this import was being filed' };
     }
 
-    if (!(await this.downloads.updateIf(download.id, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, { status: 'imported', importedAt: new Date() }))) {
+    if (!(await this.downloads.updateIf(download.id, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, { status: 'imported', importedAt: new Date(), errorMessage: null }))) {
       this.logger.warn(
         `[book_request.verify] [fail] requestId=${request.id} downloadId=${download.id} - the attempt was settled while its import was being filed, so it keeps the outcome it reached`,
       );
