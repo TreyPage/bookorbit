@@ -41,7 +41,6 @@ const schedule = ref<VerificationSchedule | null>(null)
 const queueError = ref(false)
 const queueBusy = ref(false)
 const diagnosticsBusy = ref(false)
-const showReview = ref(false)
 let timer: ReturnType<typeof setInterval> | undefined
 let active = false
 let polling = false
@@ -205,7 +204,6 @@ function stop() {
   timer = undefined
   chapterAbort?.abort()
   chapterBusy.value = false
-  showReview.value = false
 }
 onActivated(() => {
   active = true
@@ -257,8 +255,7 @@ onUnmounted(stop)
         }}
       </p>
     </section>
-    <Button v-if="canReview" variant="outline" @click="showReview = !showReview">{{ t('tools.ai.review') }}</Button>
-    <ContentVerificationPanel v-if="canReview && showReview" :can-edit="canEdit" :can-correct="canCorrect" :can-start="false" :can-monitor="false" />
+    <ContentVerificationPanel v-if="canReview" :can-edit="canEdit" :can-correct="canCorrect" :can-start="false" :can-monitor="false" />
     <section v-if="canEdit" class="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 class="font-semibold">{{ t('tools.ai.metadata') }}</h2>
       <div class="flex flex-wrap items-center gap-2">
