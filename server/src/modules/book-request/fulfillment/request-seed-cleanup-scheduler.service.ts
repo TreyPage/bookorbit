@@ -75,10 +75,12 @@ export class RequestSeedCleanupSchedulerService {
       if (candidates.length < 500) break;
     }
 
-    if (checkedTotal > 0 || removedTotal > 0) {
+    if (removedTotal > 0) {
       this.logger.log(
         `[book_request.seed_cleanup] [sweep] candidates=${candidatesTotal} checked=${checkedTotal} removed=${removedTotal} - seed cleanup sweep finished`,
       );
+    } else if (checkedTotal > 0) {
+      this.logger.debug(`[book_request.seed_cleanup] candidates=${candidatesTotal} checked=${checkedTotal} removed=0`);
     }
   }
 
