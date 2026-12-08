@@ -1,4 +1,4 @@
-import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { ContentVerificationRepository } from './content-verification.repository';
@@ -102,6 +102,7 @@ export function extractOpeningAudioSample(
 
 @Injectable()
 export class AudiobookOpeningTranscriptionService {
+  private readonly logger = new Logger(AudiobookOpeningTranscriptionService.name);
   constructor(
     private readonly config: ConfigService,
     @Optional() private readonly repository?: ContentVerificationRepository,
@@ -125,14 +126,22 @@ export class AudiobookOpeningTranscriptionService {
     if (!baseUrl) throw new ServiceUnavailableException('Audiobook transcription provider is not configured');
 
     const ffmpegPath = this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg';
+    const started = Date.now();
+    this.logger.log(`[content-verification.stt] extracting sample offsetSeconds=${offsetSeconds} sampleSeconds=${sampleSeconds}`);
     const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds);
+    this.logger.log(`[content-verification.stt] extraction completed durationMs=${Date.now() - started} bytes=${audio.length}`);
     const cacheKey = createHash('sha256').update(baseUrl).update('\0').update(model).update('\0').update(audio).digest('hex');
     const cached = await this.repository?.readTranscript(cacheKey);
-    if (cached !== undefined && cached !== null) return { transcript: cached, sampleSeconds, offsetSeconds, model };
+    if (cached !== undefined && cached !== null) {
+      this.logger.log('[content-verification.stt] cache hit');
+      return { transcript: cached, sampleSeconds, offsetSeconds, model };
+    }
     const form = new FormData();
     form.set('model', model);
     form.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/mpeg' }), 'opening.mp3');
 
+    const requestStarted = Date.now();
+    this.logger.log('[content-verification.stt] request started timeoutMs=90000');
     const response = await fetch(`${baseUrl}/audio/transcriptions`, {
       method: 'POST',
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
@@ -149,6 +158,7 @@ export class AudiobookOpeningTranscriptionService {
     }
     const transcript = result.text.trim().slice(0, 12_000);
     await this.repository?.cacheTranscript(cacheKey, transcript);
+    this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
     return { transcript, sampleSeconds, offsetSeconds, model };
   }
 }
