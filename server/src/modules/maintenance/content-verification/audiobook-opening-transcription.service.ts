@@ -128,7 +128,10 @@ export class AudiobookOpeningTranscriptionService {
     const ffmpegPath = this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg';
     const started = Date.now();
     this.logger.log(`[content-verification.stt] extracting sample offsetSeconds=${offsetSeconds} sampleSeconds=${sampleSeconds}`);
-    const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds);
+    const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds).catch((error: unknown) => {
+      this.logger.warn(`[content-verification.stt] extraction failed durationMs=${Date.now() - started} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
+      throw error;
+    });
     this.logger.log(`[content-verification.stt] extraction completed durationMs=${Date.now() - started} bytes=${audio.length}`);
     const cacheKey = createHash('sha256').update(baseUrl).update('\0').update(model).update('\0').update(audio).digest('hex');
     const cached = await this.repository?.readTranscript(cacheKey);
@@ -142,23 +145,28 @@ export class AudiobookOpeningTranscriptionService {
 
     const requestStarted = Date.now();
     this.logger.log('[content-verification.stt] request started timeoutMs=90000');
-    const response = await fetch(`${baseUrl}/audio/transcriptions`, {
-      method: 'POST',
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
-      body: form,
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new ServiceUnavailableException(`Audiobook transcription failed (HTTP ${response.status})`);
+    try {
+      const response = await fetch(`${baseUrl}/audio/transcriptions`, {
+        method: 'POST',
+        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+        body: form,
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ServiceUnavailableException(`Audiobook transcription failed (HTTP ${response.status})`);
+      }
+      const result = (await readProviderJson(response)) as { text?: unknown };
+      if (typeof result.text !== 'string') {
+        throw new ServiceUnavailableException('Audiobook transcription provider returned an invalid transcript');
+      }
+      const transcript = result.text.trim().slice(0, 12_000);
+      await this.repository?.cacheTranscript(cacheKey, transcript);
+      this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
+      return { transcript, sampleSeconds, offsetSeconds, model };
+    } catch (error) {
+      this.logger.warn(`[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
+      throw error;
     }
-    const result = (await readProviderJson(response)) as { text?: unknown };
-    if (typeof result.text !== 'string') {
-      throw new ServiceUnavailableException('Audiobook transcription provider returned an invalid transcript');
-    }
-    const transcript = result.text.trim().slice(0, 12_000);
-    await this.repository?.cacheTranscript(cacheKey, transcript);
-    this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
-    return { transcript, sampleSeconds, offsetSeconds, model };
   }
 }
