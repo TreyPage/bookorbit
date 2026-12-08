@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
@@ -78,6 +78,7 @@ let correctionSearchTimer: ReturnType<typeof setTimeout> | undefined
 let correctionSearchGeneration = 0
 let statusRefresh: ReturnType<typeof setInterval> | undefined
 let statusLoading = false
+let resultGeneration = 0
 
 async function loadJobStatus(): Promise<void> {
   if (!props.canMonitor || statusLoading) return
@@ -92,16 +93,18 @@ async function loadJobStatus(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  const generation = ++resultGeneration
   loading.value = true
   error.value = false
   try {
     const result = await getContentVerificationPage({ page: page.value, pageSize, filter: filter.value })
+    if (generation !== resultGeneration) return
     items.value = result.items
     total.value = result.total
   } catch {
-    error.value = true
+    if (generation === resultGeneration) error.value = true
   } finally {
-    loading.value = false
+    if (generation === resultGeneration) loading.value = false
   }
 }
 
@@ -332,18 +335,29 @@ function nextPage(): void {
   void load()
 }
 
-onMounted(() => {
+function startPolling() {
+  if (statusRefresh) return
   void load()
   void loadJobStatus()
   statusRefresh = setInterval(async () => {
-    const wasRunning = jobStatus.value?.status === 'running'
+    if (loading.value || verifyingFileId.value !== null || reviewingFileId.value !== null || correctingFileId.value !== null || historyFileId.value !== null) return
     await loadJobStatus()
-    if (wasRunning && jobStatus.value?.status !== 'running') await load()
-  }, 3000)
-})
+    await load()
+  }, 10000)
+}
 
-onUnmounted(() => {
+function stopPolling() {
   if (statusRefresh) clearInterval(statusRefresh)
+  statusRefresh = undefined
+  resultGeneration++
+  loading.value = false
+}
+
+onMounted(startPolling)
+onActivated(startPolling)
+onDeactivated(stopPolling)
+onUnmounted(() => {
+  stopPolling()
   if (correctionSearchTimer) clearTimeout(correctionSearchTimer)
   correctionSearchGeneration += 1
 })
