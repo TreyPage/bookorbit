@@ -169,7 +169,7 @@ describe('RequestVerificationService against the configured threshold', () => {
     };
     const dock = {
       discardFile: vi.fn().mockResolvedValue(undefined),
-      verifyForRequest: vi.fn().mockResolvedValue(null),
+      verifyForRequest: vi.fn().mockResolvedValue({ status: 'skipped', holdReason: null }),
       getRequestContentVerification: vi.fn().mockResolvedValue(null),
     };
     const finalizeService = { finalizeManagedFile: vi.fn().mockResolvedValue({ success: true, bookId: 55 }) };
@@ -231,7 +231,7 @@ describe('RequestVerificationService against the configured threshold', () => {
 
   it('holds a metadata match when AI content verification reports a mismatch', async () => {
     const { ingest, finalizeService, fulfillment, dock } = makeService(70);
-    dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'mismatch', confidence: 0.99, holdReason: 'AI content verification: mismatch' });
     await ingest();
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
     expect(fulfillment.holdForReview).toHaveBeenCalledWith(
@@ -250,8 +250,7 @@ describe('RequestVerificationService against the configured threshold', () => {
       embeddedMetadata: null,
       autoFinalizeSuppressed: true,
     } as never);
-    dock.verifyForRequest.mockResolvedValueOnce('AI content verification: mismatch');
-    dock.getRequestContentVerification.mockResolvedValueOnce({ status: 'mismatch', confidence: 0.99 });
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'mismatch', confidence: 0.99, holdReason: 'AI content verification: mismatch' });
     await ingest();
     expect(fulfillment.failDownload).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Quarantined import'), true);
     expect(dock.discardFile).not.toHaveBeenCalled();
@@ -432,7 +431,7 @@ describe('RequestVerificationService review surface', () => {
     };
     const dock = {
       discardFile: vi.fn().mockResolvedValue(undefined),
-      verifyForRequest: vi.fn().mockResolvedValue(null),
+      verifyForRequest: vi.fn().mockResolvedValue({ status: 'skipped', holdReason: null }),
       getRequestContentVerification: vi.fn().mockResolvedValue(null),
     };
     const finalizeService = {

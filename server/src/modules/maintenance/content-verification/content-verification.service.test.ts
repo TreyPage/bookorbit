@@ -814,6 +814,28 @@ describe('ContentVerificationService', () => {
   it('holds an import when required AI is unavailable', async () => {
     config.get.mockImplementation((key: string) => (key === 'contentVerification.importPolicy' ? 'required' : 'qwen3.5:4b'));
     vi.spyOn(service, 'verifyStagedContent').mockRejectedValueOnce(new Error('provider offline'));
-    await expect(service.checkStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toContain('manual review');
+    await expect(service.decideStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toEqual({
+      status: 'error',
+      holdReason: expect.stringContaining('manual review'),
+    });
+  });
+
+  it('distinguishes skipped verification from verified content', async () => {
+    config.get.mockImplementation(() => 'metadata');
+    const verify = vi.spyOn(service, 'verifyStagedContent');
+    await expect(service.decideStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toEqual({
+      status: 'skipped',
+      holdReason: null,
+    });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('reports an advisory provider error without changing the existing import policy', async () => {
+    config.get.mockImplementation(() => 'advisory');
+    vi.spyOn(service, 'verifyStagedContent').mockRejectedValueOnce(new Error('provider offline'));
+    await expect(service.decideStagedImport({ title: 'Dune', authors: ['Frank Herbert'], files: [] })).resolves.toEqual({
+      status: 'error',
+      holdReason: null,
+    });
   });
 });

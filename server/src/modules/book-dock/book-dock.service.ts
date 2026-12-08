@@ -16,7 +16,7 @@ import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './b
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
 import { BookDockWatcherService } from './book-dock-watcher.service';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
-import { ContentVerificationService, stagedContentFiles } from '../maintenance/content-verification/content-verification.service';
+import { ContentVerificationService, stagedContentFiles, type StagedVerificationDecision } from '../maintenance/content-verification/content-verification.service';
 import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -105,11 +105,11 @@ export class BookDockService {
   }
 
   /** Internal request fulfillment uses the request identity, not mutable downloaded tags. */
-  async verifyForRequest(id: number, title: string, authors: string[]): Promise<string | null> {
-    if (this.contentVerification.stagedPolicy() === 'metadata') return null;
+  async verifyForRequest(id: number, title: string, authors: string[]): Promise<StagedVerificationDecision> {
+    if (this.contentVerification.stagedPolicy() === 'metadata') return { status: 'skipped', holdReason: null };
     const row = await this.repo.findById(id);
-    if (!row || row.status !== 'ready') return 'Book Dock content is not ready for verification.';
-    return this.contentVerification.checkStagedImport({
+    if (!row || row.status !== 'ready') return { status: 'not_ready', holdReason: 'Book Dock content is not ready for verification.' };
+    return this.contentVerification.decideStagedImport({
       dockFileId: row.id,
       title,
       authors,

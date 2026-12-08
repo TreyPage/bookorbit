@@ -21,6 +21,11 @@ const MIN_VERIFICATION_CONFIDENCE = 0.85;
 const AUDIO_EXTENSIONS = new Set(['.m4b', '.m4a', '.mp3', '.aac', '.flac', '.ogg', '.opus', '.wav']);
 
 export type StagedVerificationPolicy = 'metadata' | 'advisory' | 'required';
+export type StagedVerificationDecision =
+  | { status: 'skipped'; holdReason: null }
+  | { status: 'match' | 'mismatch' | 'inconclusive'; holdReason: string | null; confidence: number }
+  | { status: 'error' | 'not_ready'; holdReason: string | null };
+
 export interface StagedVerificationInput {
   title: string;
   authors: string[];
@@ -591,18 +596,27 @@ export class ContentVerificationService {
     return value === 'advisory' || value === 'required' ? value : 'metadata';
   }
 
-  async checkStagedImport(input: StagedVerificationInput): Promise<string | null> {
+  async decideStagedImport(input: StagedVerificationInput): Promise<StagedVerificationDecision> {
     const policy = this.stagedPolicy();
-    if (policy === 'metadata') return null;
+    if (policy === 'metadata') return { status: 'skipped', holdReason: null };
     try {
       const result = await this.verifyStagedContent(input);
-      if (result.status === 'mismatch' || (policy === 'required' && result.status !== 'match')) {
-        return `AI content verification: ${result.status}. ${result.explanation}`;
-      }
-      return null;
+      const hold = result.status === 'mismatch' || (policy === 'required' && result.status !== 'match');
+      return {
+        status: result.status,
+        confidence: result.confidence,
+        holdReason: hold ? `AI content verification: ${result.status}. ${result.explanation}` : null,
+      };
     } catch {
-      return policy === 'required' ? 'AI content verification could not complete; manual review is required.' : null;
+      return {
+        status: 'error',
+        holdReason: policy === 'required' ? 'AI content verification could not complete; manual review is required.' : null,
+      };
     }
+  }
+
+  async checkStagedImport(input: StagedVerificationInput): Promise<string | null> {
+    return (await this.decideStagedImport(input)).holdReason;
   }
 
   async getStagedResult(input: StagedVerificationInput): Promise<StagedVerificationResult | null> {
