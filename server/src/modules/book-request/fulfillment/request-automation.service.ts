@@ -573,6 +573,8 @@ export class RequestAutomationService implements OnModuleInit {
     for (const [index, variant] of variants.entries()) {
       if (index > 0) await this.searchDelay.wait();
 
+      const startedAt = Date.now();
+      this.logger.log(`[book_request.auto_search] [start] requestId=${request.id} variant=${index + 1}/${variants.length} mode=${variant.indexerMode} tried=${tried.size}`);
       const result = await this.releases.search(request, {
         indexerMode: variant.indexerMode,
         ...(variant.isbn !== undefined ? { overrides: { isbn: variant.isbn } } : {}),
@@ -608,6 +610,7 @@ export class RequestAutomationService implements OnModuleInit {
         // narrowing, so every variant of one pass reports the same number.
         uncoveredIndexerCount: result.uncoveredIndexerCount,
       };
+      this.logger.log(`[book_request.auto_search] [end] requestId=${request.id} variant=${index + 1} releases=${ranked.length} profileExcluded=${ranked.length - inProfile.length} belowScore=${inProfile.length - cleared.length} previouslyTried=${cleared.length - candidates.length} eligible=${candidates.length} durationMs=${Date.now() - startedAt}`);
       if (candidates.length > 0) return picks;
     }
 
