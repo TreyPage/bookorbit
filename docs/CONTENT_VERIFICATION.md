@@ -22,3 +22,5 @@ Provider health: GET /maintenance/content-verification/background/providers prob
 ### Recurring library verification
 
 Successful, unreviewed verification results become eligible for another scheduled check after 30 days. The existing maintenance window, batch size, provider requirements, pause state and job retry limits still apply. Reviewed findings and unresolved mismatches are not reopened solely because of age. No files are modified or deleted by this recurring check.
+
+For request-managed imports, `required` also takes precedence over the request metadata-verification toggle. Low metadata scores do not bypass actual content inspection; a remaining metadata conflict still requires review until safe automatic correction is implemented. Explicit review requests remain manual.

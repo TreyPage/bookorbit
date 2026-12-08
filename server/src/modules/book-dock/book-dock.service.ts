@@ -104,6 +104,10 @@ export class BookDockService {
     });
   }
 
+  requiresRequestContentVerification(): boolean {
+    return this.contentVerification.stagedPolicy() === 'required';
+  }
+
   /** Internal request fulfillment uses the request identity, not mutable downloaded tags. */
   async verifyForRequest(id: number, title: string, authors: string[]): Promise<StagedVerificationDecision> {
     if (this.contentVerification.stagedPolicy() === 'metadata') return { status: 'skipped', holdReason: null };

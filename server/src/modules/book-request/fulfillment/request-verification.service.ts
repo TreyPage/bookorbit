@@ -136,7 +136,8 @@ export class RequestVerificationService implements OnModuleInit {
     // Off means the operator has chosen to trust the grab: the import goes straight into the
     // target library without waiting on a score, and nothing is held for a human to look at
     // unless the person who sent the release asked to look at it.
-    if (!verificationEnabled) {
+    const strictContentVerification = this.dock.requiresRequestContentVerification();
+    if (!verificationEnabled && !strictContentVerification) {
       if (download.holdForReview) {
         await this.holdOnRequest(download, joined.request, fileId);
         return;
@@ -153,7 +154,7 @@ export class RequestVerificationService implements OnModuleInit {
       `[book_request.verify] [end] requestId=${joined.request.id} dockFileId=${fileId} score=${outcome.score} passed=${outcome.passed} - ${outcome.reason}`,
     );
 
-    if (!outcome.passed) {
+    if (!outcome.passed && !strictContentVerification) {
       await this.holdForReview(download, joined.request, outcome);
       return;
     }
@@ -171,7 +172,7 @@ export class RequestVerificationService implements OnModuleInit {
       this.logger.warn(`[book_request.verify.content] [fail] ${context} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
       throw error;
     });
-    const aiHold = decision.holdReason;
+    const aiHold = decision.holdReason ?? (strictContentVerification && decision.status !== 'match' ? 'Required content verification did not establish a match.' : null);
     this.logger.log(`[book_request.verify.content] [end] ${context} status=${decision.status} held=${Boolean(aiHold)} durationMs=${Date.now() - started}`);
     if (aiHold) {
       if (autoRetryEnabled && autoGrabEnabled && !joined.request.automaticRetryPaused && row.autoFinalizeSuppressed) {
@@ -183,6 +184,10 @@ export class RequestVerificationService implements OnModuleInit {
       }
       this.logger.warn(`[book_request.verify.content] ${context} action=hold_for_review`);
       await this.fulfillment.holdForReview(download, joined.request, aiHold);
+      return;
+    }
+    if (!outcome.passed && verificationEnabled) {
+      await this.holdForReview(download, joined.request, outcome);
       return;
     }
     await this.finalize(download, joined.request, fileId);
