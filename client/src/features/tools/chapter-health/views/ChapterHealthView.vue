@@ -14,6 +14,7 @@ import { useLibraryPermissions } from '@/features/library/composables/useLibrary
 import { useChapterHealth } from '../../composables/useChapterHealth'
 import ChapterHealthCategoryTabs from '../components/ChapterHealthCategoryTabs.vue'
 import ChapterHealthLookupPanel from '../components/ChapterHealthLookupPanel.vue'
+import ChapterAssistancePanel from '../components/ChapterAssistancePanel.vue'
 import ChapterHealthRow from '../components/ChapterHealthRow.vue'
 
 const { t } = useI18n()
@@ -210,5 +211,6 @@ async function handleDismiss(bookId: number) {
         @update:page="handlePageChange"
       />
     </section>
+    <ChapterAssistancePanel v-if="canUseTool" />
   </div>
 </template>
