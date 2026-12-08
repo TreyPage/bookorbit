@@ -16,8 +16,9 @@ Request Ebook, Audiobook or Both; automatically acquire, verify, repair, organiz
 ## Phase 0 — Audit
 - [x] 0.1a Repository tree and core service audit.
 - [x] 0.2a Gap analysis and consolidation plan.
-- [ ] 0.1b Complete API/UI/test coverage and migration compatibility review; check CI.
-- [ ] 0.2b Consolidate overlapping verification contracts, settings and controls as identified.
+- [x] 0.1b Inspect verification API/UI, targeted test coverage, migration journal and baseline CI.
+- [ ] Validate the Phase 0 change in CI (local checkout unavailable).
+- [ ] 0.2b Shared typed staged verification decision implemented in Phase 0 PR; mark complete after CI and merge.
 
 ### Audit snapshot — 2026-12-08
 Baseline main: 351fa19dc9f2438c0b0e687e6d2b85d107be0187. No open PRs at inspection. Source inspection only; tests and production behavior not verified.
@@ -38,6 +39,13 @@ Baseline main: 351fa19dc9f2438c0b0e687e6d2b85d107be0187. No open PRs at inspecti
 | Database | Paired requests, automation controls, verification results/review/history, jobs, transcript and staged/identity caches already exist (migrations 0083, 0106, 0139, 0141–0149). Extend incrementally. |
 
 Paths above are relative to server/src/modules unless specified. Confirm against current main before edits.
+
+### Follow-up audit
+Main 60d68b6af6b45b61fb63576cc69339f0e8da7324: roadmap merged, no open PRs at inspection. Previous runtime CI and image build succeeded; current documentation merge CI was running.
+- Content verification API has scoped file actions, explicit edit/delete permissions and background controls. Legacy Library Integrity verification route redirects to AI Tools; AI Tools is canonical for verification and Metadata Health lives in Library Integrity. Do not create another view.
+- Journal includes migrations through 0149; no schema changes needed for Phase 0. Actual migration execution remains a production-hardening test.
+- Shared typed decision distinguishes skipped, match, mismatch, inconclusive, error and not_ready. Request verification consumes the decision directly; generic BookDock retains the compatibility hold-reason wrapper. Existing policy defaults and manual review behavior are unchanged.
+- Targeted regression tests updated; local execution unavailable (GitHub checkout DNS blocked; Node 22 instead of required 24, pnpm absent). CI is required before completion.
 
 ## Phase 1 — Request automation
 - [ ] 1.1 Extend persistent fulfillment states and independent format tracking (paired request foundation exists).
@@ -104,4 +112,4 @@ Request → Search → Acquire → Verify → Process → Import → Fulfilled.
 ## Handoff
 Inspect main, open PRs and CI; reconcile this document against code; fix failures; implement next incomplete work packages; open independently mergeable PRs; update status and blockers. Do not restart planning.
 
-Current status: Phase 0 partially complete (source audit and gap analysis done). No runtime code modified by audit. Next: remaining Phase 0 validation and strict autonomous fulfillment/recovery. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.
+Current status: Phase 0 audit and shared decision implementation ready for CI. Next: verify merge and CI, then strict autonomous fulfillment/recovery. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.

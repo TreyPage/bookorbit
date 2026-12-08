@@ -167,16 +167,16 @@ export class RequestVerificationService implements OnModuleInit {
     const started = Date.now();
     const context = `requestId=${joined.request.id} dockFileId=${fileId}`;
     this.logger.log(`[book_request.verify.content] [start] ${context}`);
-    const aiHold = await this.dock.verifyForRequest(fileId, joined.request.title, joined.request.authors ?? []).catch((error: unknown) => {
+    const decision = await this.dock.verifyForRequest(fileId, joined.request.title, joined.request.authors ?? []).catch((error: unknown) => {
       this.logger.warn(`[book_request.verify.content] [fail] ${context} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
       throw error;
     });
-    this.logger.log(`[book_request.verify.content] [end] ${context} held=${Boolean(aiHold)} durationMs=${Date.now() - started}`);
+    const aiHold = decision.holdReason;
+    this.logger.log(`[book_request.verify.content] [end] ${context} status=${decision.status} held=${Boolean(aiHold)} durationMs=${Date.now() - started}`);
     if (aiHold) {
       if (autoRetryEnabled && autoGrabEnabled && !joined.request.automaticRetryPaused && row.autoFinalizeSuppressed) {
-        const evidence = await this.dock.getRequestContentVerification(fileId, joined.request.title, joined.request.authors ?? []).catch(() => null);
-        if (evidence?.status === 'mismatch' && evidence.confidence >= 0.85) {
-          this.logger.warn(`[book_request.verify.content] ${context} action=quarantine_and_retry confidence=${evidence.confidence}`);
+        if (decision.status === 'mismatch' && decision.confidence >= 0.85) {
+          this.logger.warn(`[book_request.verify.content] ${context} action=quarantine_and_retry confidence=${decision.confidence}`);
           await this.fulfillment.failDownload(download, `Quarantined import: ${aiHold}`, true);
           return;
         }
