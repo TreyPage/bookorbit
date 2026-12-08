@@ -231,4 +231,18 @@ describe('ContentVerificationAiService', () => {
     await expect(service.compare({ expectedTitle: '11/22/63', expectedAuthors: ['Stephen King'], source: 'audiobook',
       evidence: [{ label: 'opening', text: evidence }] })).resolves.toMatchObject({ status: 'match' });
   });
+  it.each([
+    ['11/22/63 by Stephen King', 'match'],
+    ['Other books include 11/22/63', 'inconclusive'],
+    ['Unrelated text', 'inconclusive'],
+  ])('validates separate title evidence: %s', async (text, status) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      status: 'match', detectedTitle: '11/22/63', detectedAuthor: 'Stephen King',
+      confidence: 0.95, evidence: 'Stephen King', explanation: 'Extracted identity',
+    }) } }] })));
+    await expect(service.compare({
+      expectedTitle: '11/22/63', expectedAuthors: ['Stephen King'], source: 'ebook',
+      evidence: [{ label: 'author', text: 'Stephen King' }, { label: 'title', text }],
+    })).resolves.toMatchObject({ status });
+  });
 });
