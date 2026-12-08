@@ -176,7 +176,9 @@ export class ContentVerificationSchedulerService {
     const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
     await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
     if (manual || candidates.length) {
-      this.logger.log(`[content-verification.background] batch started manual=${manual} candidates=${candidates.length} includeAudio=${includeAudio}`);
+      this.logger.log(
+        `[content-verification.background] batch started manual=${manual} candidates=${candidates.length} includeAudio=${includeAudio}`,
+      );
     }
     for (let i = 0; i < schedule.batchSize; i++) {
       if (i > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
@@ -198,7 +200,9 @@ export class ContentVerificationSchedulerService {
       } catch (error) {
         const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
         await this.repository.finishJob(job, 'error', message);
-        this.logger.warn(`[content-verification.background] fileId=${job.file_id} attempt=${job.attempts} durationMs=${Date.now() - started} error="${message}"`);
+        this.logger.warn(
+          `[content-verification.background] fileId=${job.file_id} attempt=${job.attempts} durationMs=${Date.now() - started} error="${message}"`,
+        );
       } finally {
         clearInterval(heartbeat);
       }
