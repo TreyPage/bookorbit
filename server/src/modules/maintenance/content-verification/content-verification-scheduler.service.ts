@@ -159,21 +159,34 @@ export class ContentVerificationSchedulerService {
   }
 
   private async processBatch(manual: boolean): Promise<void> {
-    if (!this.verification.isAiConfigured()) return;
+    if (!this.verification.isAiConfigured()) {
+      this.logger.debug('[content-verification.background] skipped: AI provider not configured');
+      return;
+    }
     const schedule = await this.getSchedule();
     if (await this.shouldStop(manual)) return;
     const health = await this.verification.providerHealth();
     this.providerUnavailable = health.ai.healthy === false;
-    if (this.providerUnavailable) return;
+    if (this.providerUnavailable) {
+      this.logger.warn('[content-verification.background] skipped: AI provider unhealthy');
+      return;
+    }
     const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
     await this.repository.recoverJobs();
     const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
     await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
+    if (manual || candidates.length) {
+      this.logger.log(
+        `[content-verification.background] batch started manual=${manual} candidates=${candidates.length} includeAudio=${includeAudio}`,
+      );
+    }
     for (let i = 0; i < schedule.batchSize; i++) {
       if (i > 0 && schedule.delaySeconds > 0) await delay(schedule.delaySeconds * 1000);
       if (await this.shouldStop(manual)) break;
       const job = await this.repository.claimJob(includeAudio);
       if (!job) break;
+      const started = Date.now();
+      this.logger.log(`[content-verification.background] fileId=${job.file_id} attempt=${job.attempts} started`);
       const heartbeat = setInterval(() => {
         void this.repository.renewJob(job).catch((error: unknown) => {
           this.logger.warn(sanitizeLogValue(error instanceof Error ? error.message : String(error)));
@@ -183,10 +196,13 @@ export class ContentVerificationSchedulerService {
       try {
         const result = await this.verification.verifyFileForSystem(job.file_id);
         await this.repository.finishJob(job, result.status);
+        this.logger.log(`[content-verification.background] fileId=${job.file_id} status=${result.status} durationMs=${Date.now() - started}`);
       } catch (error) {
         const message = sanitizeLogValue(error instanceof Error ? error.message : String(error)).slice(0, 500);
         await this.repository.finishJob(job, 'error', message);
-        this.logger.warn(`[content-verification.background] fileId=${job.file_id} error="${message}"`);
+        this.logger.warn(
+          `[content-verification.background] fileId=${job.file_id} attempt=${job.attempts} durationMs=${Date.now() - started} error="${message}"`,
+        );
       } finally {
         clearInterval(heartbeat);
       }
