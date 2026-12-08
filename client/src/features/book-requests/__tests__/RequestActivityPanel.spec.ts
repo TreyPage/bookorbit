@@ -26,7 +26,7 @@ describe('RequestActivityPanel', () => {
 
     expect(api).toHaveBeenCalledWith('/api/v1/book-requests/7/activity')
     expect(wrapper.text()).toContain(activity.description)
-    expect(wrapper.text()).toContain('BookOrbit automation')
+    expect(wrapper.text()).toContain('Tomeward automation')
   })
 
   it('shows an empty state when the request has no audit events', async () => {
