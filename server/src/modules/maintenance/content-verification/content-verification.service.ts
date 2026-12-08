@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
@@ -63,6 +63,7 @@ export function stagedContentFiles(
 
 @Injectable()
 export class ContentVerificationService {
+  private readonly logger = new Logger(ContentVerificationService.name);
   /** Serializes verification globally so STT and comparison never overlap. */
   private verificationTail: Promise<void> = Promise.resolve();
 
@@ -657,7 +658,7 @@ export class ContentVerificationService {
       }
     > = [];
     for (const file of ebooks) {
-      const inspection = await extractEpubContentEvidence(file.path);
+      const inspection = await this.logIntegrity('epub', () => extractEpubContentEvidence(file.path));
       if (inspection.integrityIssues?.length) {
         results.push({
           status: 'mismatch',
@@ -682,7 +683,7 @@ export class ContentVerificationService {
     if (audio.length > 0) {
       const issues: Array<{ label: string; text: string }> = [];
       for (const part of audio) {
-        const issue = await inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe');
+        const issue = await this.logIntegrity('audio', () => inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe'));
         if (issue) issues.push({ label: part.label, text: issue });
       }
       if (issues.length) {
@@ -719,6 +720,20 @@ export class ContentVerificationService {
       persisted: false,
       formats: results.map((r) => ({ source: r.source, status: r.status, detectedTitle: r.detectedTitle, detectedAuthor: r.detectedAuthor })),
     };
+  }
+
+  private async logIntegrity<T>(format: string, inspect: () => Promise<T>): Promise<T> {
+    const started = Date.now();
+    this.logger.log(`[content-verification.integrity] format=${format} started`);
+    try {
+      const result = await inspect();
+      this.logger.log(`[content-verification.integrity] format=${format} completed durationMs=${Date.now() - started}`);
+      return result;
+    } catch (error) {
+      const errorType = error instanceof Error ? error.name : 'Unknown';
+      this.logger.warn(`[content-verification.integrity] format=${format} failed errorType=${errorType} durationMs=${Date.now() - started}`);
+      throw error;
+    }
   }
 
   private finalStatus(comparison: { status: 'match' | 'mismatch' | 'inconclusive'; confidence: number; detectedTitle: string | null }) {
@@ -813,7 +828,7 @@ export class ContentVerificationService {
 
     if (extension === '.epub') {
       source = 'ebook';
-      const inspection = await extractEpubContentEvidence(file.absolutePath);
+      const inspection = await this.logIntegrity('epub', () => extractEpubContentEvidence(file.absolutePath));
       evidence = inspection.documents.map((document) => ({
         label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
         text: document.text,
@@ -828,7 +843,7 @@ export class ContentVerificationService {
           ? parts.map((part) => ({ path: part.path, label: basename(part.path) }))
           : [{ path: file.absolutePath, label: basename(file.absolutePath) }];
       for (const part of selected) {
-        const issue = await inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe');
+        const issue = await this.logIntegrity('audio', () => inspectAudioIntegrity(part.path, this.config.get<string>('audioTools.ffprobePath') || 'ffprobe'));
         if (issue) integrityIssues.push({ label: part.label, text: issue });
       }
       if (integrityIssues.length) {
