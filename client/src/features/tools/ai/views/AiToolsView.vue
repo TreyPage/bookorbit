@@ -114,6 +114,16 @@ function clearDetails() {
   suggestions.value = null
   detailBusy.value = false
 }
+function selectChapterBook(id: number) {
+  bookId.value = id
+  chapterResults.value = null
+}
+
+function changeMetadataPage(delta: number) {
+  page.value += delta
+  void loadMetadata()
+}
+
 function resetMetadataPage() {
   page.value = 1
   void loadMetadata()
@@ -290,10 +300,7 @@ onUnmounted(stop)
             size="sm"
             variant="outline"
             :disabled="chapterBusy"
-            @click="
-              bookId = row.bookId
-              chapterResults = null
-            "
+            @click="selectChapterBook(row.bookId)"
             >{{ t('tools.ai.chapterAssist') }}</Button
           >
         </div>
@@ -333,10 +340,7 @@ onUnmounted(stop)
           size="sm"
           variant="outline"
           :disabled="page <= 1 || listBusy"
-          @click="
-            page--
-            loadMetadata()
-          "
+          @click="changeMetadataPage(-1)"
           >{{ t('tools.ai.previous') }}</Button
         >
         <span>{{ t('tools.ai.page', { page }) }}</span>
@@ -344,10 +348,7 @@ onUnmounted(stop)
           size="sm"
           variant="outline"
           :disabled="page * 20 >= total || listBusy"
-          @click="
-            page++
-            loadMetadata()
-          "
+          @click="changeMetadataPage(1)"
           >{{ t('tools.ai.next') }}</Button
         >
       </div>
