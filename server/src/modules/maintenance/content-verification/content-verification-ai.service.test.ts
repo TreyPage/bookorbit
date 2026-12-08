@@ -139,6 +139,25 @@ describe('ContentVerificationAiService', () => {
     ).resolves.toMatchObject({ status: 'mismatch' });
   });
 
+  it.each([
+    ['11/22/63', 'Eleven, Twenty-Two, Sixty-Three', 'Stephen King', 'match'],
+    ['11/22/64', 'Eleven, Twenty-Two, Sixty-Three', 'Stephen King', 'mismatch'],
+    ['11/22/63', 'Eleven, Twenty-Two, Sixty-Three', 'Other Author', 'mismatch'],
+    ['Twenty-Two', '22', 'Stephen King', 'match'],
+    ['2 2', 'Twenty-Two', 'Stephen King', 'mismatch'],
+  ])('compares numeric title %s with %s and author %s', async (expectedTitle, detectedTitle, detectedAuthor, status) => {
+    const evidence = `${detectedTitle} by ${detectedAuthor}`;
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({
+        status: 'match', detectedTitle, detectedAuthor, confidence: 1, evidence, explanation: 'Extracted identity',
+      }) } }],
+    })));
+    await expect(service.compare({
+      expectedTitle, expectedAuthors: ['Stephen King'], source: 'audiobook',
+      evidence: [{ label: 'opening audio', text: evidence }],
+    })).resolves.toMatchObject({ status });
+  });
+
   it('rejects malformed or out-of-range model confidence', async () => {
     fetchMock.mockResolvedValue(
       new Response(
