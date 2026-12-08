@@ -251,7 +251,7 @@ onUnmounted(stop)
           <Button size="sm" variant="outline" :disabled="detailBusy || listBusy" @click="openEvidence(row.bookId)">{{
             t('tools.ai.evidence')
           }}</Button>
-          <RouterLink :to="{ name: 'tools-chapter-health' }" class="text-sm underline">{{ t('tools.ai.chapterAssist') }}</RouterLink>
+          <RouterLink :to="{ name: 'tools-chapter-health', query: { bookId: row.bookId } }" class="text-sm underline">{{ t('tools.ai.chapterAssist') }}</RouterLink>
         </div>
         <div v-if="selectedBook === row.bookId" class="space-y-2 rounded bg-muted/40 p-3 text-sm">
           <p v-if="detailBusy">{{ t('tools.ai.loading') }}</p>
