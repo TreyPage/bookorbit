@@ -156,7 +156,7 @@ function enforceBibliographicIdentity(input: ContentVerificationInput, compariso
     return inconclusive('No supporting quotation could be located in the supplied evidence.');
   }
   const title = comparison.detectedTitle;
-  if (!title || !contains(normalizedQuote, normalizeIdentity(title))) {
+  if (!title || !supplied.some((text) => contains(text, normalizeIdentity(title)))) {
     return inconclusive('The detected title is missing or unsupported by the supplied evidence.');
   }
   const author = comparison.detectedAuthor;
