@@ -63,7 +63,7 @@ export class ContentVerificationAiService {
       return enforceBibliographicIdentity(input, cached);
     }
     const maxTokens = 1024;
-    const disableThinking = /(?:^|[\/])qwen3(?:[.:-]|$)/i.test(model);
+    const disableThinking = /(?:^|[/])qwen3(?:[.:-]|$)/i.test(model);
     const started = Date.now();
     this.logger.log(`[content-verification.ai] request started source=${input.source} evidenceCount=${input.evidence.length} timeoutMs=${timeoutMs} maxTokens=${maxTokens} disableThinking=${disableThinking}`);
     try {
