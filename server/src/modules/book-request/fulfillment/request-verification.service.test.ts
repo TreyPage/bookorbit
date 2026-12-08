@@ -288,7 +288,8 @@ describe('RequestVerificationService against the configured threshold', () => {
   });
 
   it('resumes a persisted retry against the same staged file', async () => {
-    const { service, dock, downloads, requests, finalizeService } = makeService(70);
+    const { service, dock, downloads, requests, finalizeService, settings } = makeService(70);
+    settings.get.mockResolvedValue({ verificationEnabled: true, verificationThreshold: 70, autoRetryEnabled: true } as never);
     const attempt = { id: 11, requestId: 7, status: 'importing', bookDockFileId: 100, errorMessage: 'Verification retry 1: Provider unavailable' } as BookRequestDownloadRow;
     downloads.findDueVerificationRetries.mockResolvedValue([attempt]);
     downloads.findByBookDockFileId.mockResolvedValue(attempt);
@@ -297,6 +298,18 @@ describe('RequestVerificationService against the configured threshold', () => {
     dock.verifyForRequest.mockResolvedValueOnce({ status: 'match', confidence: 0.99, holdReason: null });
     await service.retryStagedVerification();
     expect(dock.verifyForRequest).toHaveBeenCalledWith(100, 'Dune', ['Frank Herbert']);
+    expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
+  });
+
+  it('recovers a ready managed import after a missed ingest event', async () => {
+    const { service, downloads, requests, dockRepo, dock, finalizeService } = makeService(70);
+    const attempt = { id: 11, requestId: 7, status: 'importing', bookDockFileId: 100, errorMessage: null } as BookRequestDownloadRow;
+    downloads.findByBookDockFileId.mockResolvedValue(attempt);
+    requests.findById.mockResolvedValue({ request: { ...request(), id: 7, status: 'importing', bookDockFileId: 100, targetLibraryId: 2, targetFolderId: 3 } } as never);
+    dockRepo.findById.mockResolvedValue({ id: 100, status: 'ready', autoFinalizeSuppressed: true, fetchedMetadata: metadata() } as never);
+    dock.requiresRequestContentVerification.mockReturnValue(true);
+    dock.verifyForRequest.mockResolvedValueOnce({ status: 'match', confidence: 0.99, holdReason: null });
+    await expect(service.recoverStagedImport(attempt)).resolves.toBe(true);
     expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
   });
 

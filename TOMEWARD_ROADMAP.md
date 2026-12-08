@@ -51,7 +51,7 @@ Main 60d68b6af6b45b61fb63576cc69339f0e8da7324: roadmap merged, no open PRs at in
 - In progress: required staged policy takes precedence over the request metadata verification toggle; inspect low-score imports before review. Metadata conflicts still hold pending safe correction.
 - [ ] 1.1 Extend persistent fulfillment states and independent format tracking (paired request foundation exists).
 - [ ] 1.2 Extend release scoring, matching, language/edition selection and rejected-release history (scoring foundation exists).
-- [ ] 1.3 Extend retries/backoff and watchdog to verification/import failures; avoid redundant downloads. Staged verification retry implementation submitted (bounded same-file retry with persisted attempt state).
+- [ ] 1.3 Extend retries/backoff and watchdog to verification/import failures; avoid redundant downloads. Bounded same-file retry merged (#148); watchdog recovery of ready managed imports and protection of active verification submitted.
 - [ ] 1.4 Reconcile requests, download clients, BookDock and verified library availability.
 
 ## Phase 2 — Content verification
@@ -113,4 +113,4 @@ Request → Search → Acquire → Verify → Process → Import → Fulfilled.
 ## Handoff
 Inspect main, open PRs and CI; reconcile this document against code; fix failures; implement next incomplete work packages; open independently mergeable PRs; update status and blockers. Do not restart planning.
 
-Current status: #147 merged; required verification enforced. Bounded staged verification retry submitted. Next: validate CI, improve watchdog coordination and safe metadata mismatch correction. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.
+Current status: #148 merged; bounded staged verification recovery implemented. Watchdog coordination submitted. Next: CI validation, safe metadata mismatch correction and stronger evidence sampling. Existing service foundations do not count as completed roadmap packages until acceptance tests pass.

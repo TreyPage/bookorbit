@@ -153,6 +153,21 @@ export class RequestVerificationService implements OnModuleInit {
     }
   }
 
+  async recoverStagedImport(attempt: BookRequestDownloadRow): Promise<boolean> {
+    const fileId = attempt.bookDockFileId;
+    if (attempt.status !== 'importing' || fileId == null) return false;
+    if (this.activeVerifications.has(fileId)) return true;
+    const current = await this.downloads.findByBookDockFileId(fileId);
+    if (!current || current.id !== attempt.id || current.status !== 'importing') return true;
+    if (this.activeVerifications.has(fileId)) return true;
+    const row = await this.dockRepo.findById(fileId);
+    if (!row || !row.autoFinalizeSuppressed || row.status !== 'ready') return false;
+    const joined = await this.requests.findById(current.requestId);
+    if (!joined || joined.request.status !== 'importing' || joined.request.bookDockFileId !== fileId) return true;
+    await this.handleIngested(fileId, verificationRetryCount(current.errorMessage) > 0);
+    return true;
+  }
+
   private async handleIngested(fileId: number, retry = false): Promise<void> {
     if (this.activeVerifications.has(fileId)) return;
     this.activeVerifications.add(fileId);
@@ -179,6 +194,13 @@ export class RequestVerificationService implements OnModuleInit {
 
     if (retry && (joined.request.status !== 'importing' || joined.request.bookDockFileId !== fileId)) return;
     if (retry && !(await this.downloads.touch([download.id]))) return;
+    if (retry) {
+      const settings = await this.settings.get();
+      if (!settings.autoRetryEnabled || joined.request.automaticRetryPaused) {
+        await this.fulfillment.holdForReview(download, joined.request, 'Automatic verification retry is disabled or paused.');
+        return;
+      }
+    }
 
     const row = await this.dockRepo.findById(fileId);
     if (!row) {
