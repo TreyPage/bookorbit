@@ -66,6 +66,7 @@ export class ContentVerificationSchedulerService {
   ) {}
 
   async getStatus(): Promise<ContentVerificationJobStatus> {
+    if (!this.running) await this.repository.recoverJobs();
     const [counts, pending] = await Promise.all([
       this.repository.jobCounts(),
       this.repository.countPendingCandidates(this.transcription.isConfigured()),
@@ -78,7 +79,7 @@ export class ContentVerificationSchedulerService {
       total: counts.matches + counts.mismatches + counts.inconclusive + counts.errors + counts.queued + counts.processing + pending,
       processed: counts.matches + counts.mismatches + counts.inconclusive + counts.errors,
       status:
-        this.running || counts.processing > 0
+        this.running
           ? 'running'
           : this.verification.isAiConfigured() && !this.providerUnavailable
             ? 'idle'
@@ -166,6 +167,7 @@ export class ContentVerificationSchedulerService {
       await this.runIntegrityBatch(manual, schedule);
       return;
     }
+    this.logger.log('[content-verification.background] checking provider health');
     const health = await this.verification.providerHealth();
     this.providerUnavailable = health.ai.healthy === false;
     if (this.providerUnavailable) {
