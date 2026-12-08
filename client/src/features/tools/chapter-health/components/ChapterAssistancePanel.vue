@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, onDeactivated, onUnmounted } from 'vue'
+import { ref, watch, onDeactivated, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { parseChapterPoints, previewChapters, type ChapterCandidate } from '@/features/tools/api/ai-tools'
 const { t } = useI18n()
@@ -40,6 +40,17 @@ async function assist() {
 }
 
 function stop() { chapterAbort?.abort(); chapterBusy.value = false }
+const route = useRoute()
+watch(() => route.query.bookId, (value) => {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return
+  const id = Number(value)
+  if (!Number.isSafeInteger(id) || id < 1 || id === bookId.value) return
+  stop()
+  bookId.value = id
+  chapterResults.value = null
+  chapterResultBookId.value = null
+  chapterError.value = ''
+}, { immediate: true })
 onDeactivated(stop)
 onUnmounted(stop)
 </script>
