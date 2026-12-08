@@ -66,7 +66,6 @@ export class ContentVerificationSchedulerService {
   ) {}
 
   async getStatus(): Promise<ContentVerificationJobStatus> {
-    if (!this.running) await this.repository.recoverJobs();
     const [counts, pending] = await Promise.all([
       this.repository.jobCounts(),
       this.repository.countPendingCandidates(this.transcription.isConfigured()),
@@ -161,6 +160,7 @@ export class ContentVerificationSchedulerService {
   }
 
   private async processBatch(manual: boolean): Promise<void> {
+    await this.repository.recoverJobs();
     const schedule = await this.getSchedule();
     if (await this.shouldStop(manual)) return;
     if (!this.verification.isAiConfigured()) {
@@ -176,7 +176,6 @@ export class ContentVerificationSchedulerService {
       return;
     }
     const includeAudio = this.transcription.isConfigured() && health.transcription.healthy !== false;
-    await this.repository.recoverJobs();
     const candidates = await this.repository.listPendingCandidates(0, schedule.batchSize, includeAudio);
     await this.repository.enqueueJobs(candidates.map((item) => item.fileId));
     if (manual || candidates.length) {
