@@ -280,63 +280,76 @@ export class ChapterEditorService {
     if (!verification?.isTranscriptionConfigured()) {
       throw new ServiceUnavailableException('Configure the content verification transcription provider first');
     }
-    const context = await this.loadContext(bookId);
-    this.assertCurrent(context, dto.baseRevision);
-    const { tracks, totalDurationMs } = this.timeline(context);
-    if (totalDurationMs === null || tracks.some((track) => track.startMs === null || track.durationMs === null)) {
-      throw new ConflictException('Chapter assistance requires known audio track durations');
-    }
-    const points = [...new Set(dto.points)].sort((a, b) => a - b);
-    if (points.some((point) => point >= totalDurationMs)) throw new BadRequestException('A sample point is past the audiobook end');
-    let ebookTitles: string[] = [];
-    if (this.ebookSources(await this.repo.findEbookFiles(bookId)).ebookFileId !== null) {
-      try {
-        ebookTitles = (await this.readEbook(bookId, 'toc', user)).chapters.map((chapter) => chapter.title);
-      } catch (error) {
-        if (!(error instanceof ConflictException)) throw error;
+    const startedAt = Date.now();
+    const event = 'chapter_editor.assist';
+    this.logger.log(`[${event}] [start] bookId=${bookId} points=${dto.points.length} discover=${Boolean(dto.discover)}`);
+    try {
+      const context = await this.loadContext(bookId);
+      this.assertCurrent(context, dto.baseRevision);
+      const { tracks, totalDurationMs } = this.timeline(context);
+      if (totalDurationMs === null || tracks.some((track) => track.startMs === null || track.durationMs === null)) {
+        throw new ConflictException('Chapter assistance requires known audio track durations');
       }
-    }
-    const windows = this.pauseWindows(context, points, dto.discover ? 60_000 : 10_000);
-    const candidates: ChapterAssistCandidate[] = [];
-    for (const window of windows) {
-      signal?.throwIfAborted();
-      const analysis = await this.listen(window, signal);
-      for (const sampleMs of selectChapterSamples(window.pointMs, analysis.pauses, dto.discover ?? false)) {
-        signal?.throwIfAborted();
-        const trackIndex = tracks.findIndex(
-          (track) => track.startMs !== null && track.durationMs !== null && sampleMs >= track.startMs && sampleMs < track.startMs + track.durationMs,
-        );
-        if (trackIndex < 0) continue;
-        const track = tracks[trackIndex]!;
-        const offsetMs = sampleMs - track.startMs!;
-        const sampleSeconds = Math.min(15, Math.floor((track.durationMs! - offsetMs) / 1000));
-        if (sampleSeconds < 1) continue;
+      const points = [...new Set(dto.points)].sort((a, b) => a - b);
+      if (points.some((point) => point >= totalDurationMs)) throw new BadRequestException('A sample point is past the audiobook end');
+      let ebookTitles: string[] = [];
+      if (this.ebookSources(await this.repo.findEbookFiles(bookId)).ebookFileId !== null) {
         try {
-          const transcript = await verification.transcribeChapterSample(
-            context.tracks[trackIndex]!.absolutePath,
-            offsetMs / 1000,
-            sampleSeconds,
-            signal,
-          );
-          const heading = matchSpokenChapter(transcript.transcript, ebookTitles);
-          candidates.push({
-            pointMs: window.pointMs,
-            sampleStartMs: sampleMs,
-            sampleEndMs: sampleMs + sampleSeconds * 1000,
-            title: heading?.title ?? null,
-            evidence: heading?.evidence ?? null,
-            source: heading?.source ?? null,
-            approximate: true,
-            model: transcript.model,
-          });
+          ebookTitles = (await this.readEbook(bookId, 'toc', user)).chapters.map((chapter) => chapter.title);
         } catch (error) {
-          if (!(error instanceof EmptyAudioSampleError)) throw error;
+          if (!(error instanceof ConflictException)) throw error;
+          this.logger.warn(`[${event}] bookId=${bookId} ebookToc=unavailable`);
         }
       }
+      const windows = this.pauseWindows(context, points, dto.discover ? 60_000 : 10_000);
+      const candidates: ChapterAssistCandidate[] = [];
+      for (const window of windows) {
+        signal?.throwIfAborted();
+        const analysis = await this.listen(window, signal);
+        this.logger.log(`[${event}] bookId=${bookId} pointMs=${window.pointMs} pauses=${analysis.pauses.length} failed=${analysis.failed}`);
+        for (const sampleMs of selectChapterSamples(window.pointMs, analysis.pauses, dto.discover ?? false)) {
+          signal?.throwIfAborted();
+          const trackIndex = tracks.findIndex(
+            (track) => track.startMs !== null && track.durationMs !== null && sampleMs >= track.startMs && sampleMs < track.startMs + track.durationMs,
+          );
+          if (trackIndex < 0) continue;
+          const track = tracks[trackIndex]!;
+          const offsetMs = sampleMs - track.startMs!;
+          const sampleSeconds = Math.min(15, Math.floor((track.durationMs! - offsetMs) / 1000));
+          if (sampleSeconds < 1) continue;
+          try {
+            const transcript = await verification.transcribeChapterSample(
+              context.tracks[trackIndex]!.absolutePath,
+              offsetMs / 1000,
+              sampleSeconds,
+              signal,
+            );
+            const heading = matchSpokenChapter(transcript.transcript, ebookTitles);
+            this.logger.log(`[${event}] bookId=${bookId} sampleMs=${sampleMs} source=${heading?.source ?? 'none'}`);
+            candidates.push({
+              pointMs: window.pointMs,
+              sampleStartMs: sampleMs,
+              sampleEndMs: sampleMs + sampleSeconds * 1000,
+              title: heading?.title ?? null,
+              evidence: heading?.evidence ?? null,
+              source: heading?.source ?? null,
+              approximate: true,
+              model: transcript.model,
+            });
+          } catch (error) {
+            if (!(error instanceof EmptyAudioSampleError)) throw error;
+            this.logger.warn(`[${event}] bookId=${bookId} sampleMs=${sampleMs} emptyAudio=true`);
+          }
+        }
+      }
+      await this.bookService.verifyBookAccess(bookId, user, 'editor');
+      this.assertCurrent(await this.loadContext(bookId), dto.baseRevision);
+      this.logger.log(`[${event}] [end] bookId=${bookId} candidates=${candidates.length} matched=${candidates.filter((item) => item.source !== null).length} durationMs=${Date.now() - startedAt}`);
+      return { revision: context.revision, totalDurationMs, ebookTitles, candidates, requiresReview: true as const };
+    } catch (error) {
+      this.logFailure(event, bookId, startedAt, error);
+      throw error;
     }
-    await this.bookService.verifyBookAccess(bookId, user, 'editor');
-    this.assertCurrent(await this.loadContext(bookId), dto.baseRevision);
-    return { revision: context.revision, totalDurationMs, ebookTitles, candidates, requiresReview: true as const };
   }
 
   /** Pauses near each point, for snapping chapter starts. A window whose audio will not decode is marked failed. */

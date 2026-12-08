@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { MetadataCandidate } from '@bookorbit/types';
 import { firstValueFrom, toArray } from 'rxjs';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -11,6 +11,7 @@ import type { MetadataHealthListDto } from './metadata-health.dto';
 
 @Injectable()
 export class MetadataHealthService {
+  private readonly logger = new Logger(MetadataHealthService.name);
   constructor(
     private readonly repo: ContentVerificationRepository,
     private readonly libraries: LibraryService,
@@ -23,6 +24,7 @@ export class MetadataHealthService {
     const page = dto.page ?? 1;
     const pageSize = dto.pageSize ?? 50;
     const ids = await this.libraries.findEditableLibraryIds(user);
+    const startedAt = Date.now();
     const result = await this.repo.listMetadataHealth(
       ids,
       (page - 1) * pageSize,
@@ -30,6 +32,7 @@ export class MetadataHealthService {
       dto.issue ?? 'all',
       user.isSuperuser ? undefined : user.contentFilters,
     );
+    this.logger.log(`[metadata-health.list] page=${page} pageSize=${pageSize} libraries=${ids.length} durationMs=${Date.now() - startedAt}`);
     return { ...result, page, pageSize };
   }
 
@@ -61,6 +64,8 @@ export class MetadataHealthService {
     const ids = await this.libraries.findEditableLibraryIds(user);
     const stored = await this.fetcher.getStoredProviderContext(bookId, user);
     const keys = await this.pipeline.getEffectiveProviderKeys(stored.libraryId, stored.coverMedia);
+    const startedAt = Date.now();
+    this.logger.log(`[metadata-health.suggestions] [start] bookId=${bookId} fileId=${fileId} providers=${keys.length}`);
     const [localMatches, providerCandidates] = await Promise.all([
       this.repo.findIdentityMatches(bookId, title, author, ids, filters),
       keys.length === 0
@@ -82,7 +87,10 @@ export class MetadataHealthService {
               )
               .pipe(toArray()),
           ),
-    ]);
+    ]).catch((error: unknown) => {
+      this.logger.warn(`[metadata-health.suggestions] [fail] bookId=${bookId} fileId=${fileId} errorType=${error instanceof Error ? error.name : 'Unknown'} durationMs=${Date.now() - startedAt}`);
+      throw error;
+    });
     // Recheck after external requests before exposing the result.
     const latest = (await this.evidence(bookId, user)).find((entry) => entry.fileId === fileId);
     if (
@@ -95,8 +103,10 @@ export class MetadataHealthService {
       latest.status !== file.status ||
       (latest.confidence ?? 0) < 0.85
     ) {
+      this.logger.warn(`[metadata-health.suggestions] bookId=${bookId} fileId=${fileId} evidenceChanged=true`);
       throw new ConflictException('Verification evidence changed during metadata lookup');
     }
+    this.logger.log(`[metadata-health.suggestions] [end] bookId=${bookId} fileId=${fileId} localMatches=${localMatches.length} providerCandidates=${providerCandidates.length} durationMs=${Date.now() - startedAt}`);
     return {
       fileId,
       identity: { title, author, confidence: file.confidence },
