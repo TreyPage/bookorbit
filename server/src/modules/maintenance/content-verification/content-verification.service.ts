@@ -844,9 +844,9 @@ export class ContentVerificationService {
 
     const integrityFailure = integrityIssues.length > 0;
     if (integrityFailure) evidence = integrityIssues;
-    const comparison: ContentVerificationComparison = integrityFailure
+    const comparison = integrityFailure
       ? {
-          status: 'mismatch',
+          status: 'mismatch' as const,
           detectedTitle: null,
           detectedAuthor: null,
           confidence: 1,
