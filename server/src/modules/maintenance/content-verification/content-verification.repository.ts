@@ -366,7 +366,7 @@ export class ContentVerificationRepository {
     `);
     const counts = new Map(result.rows.map((r) => [r.status, Number(r.total)]));
     const latest = await this.db.execute<{ last_error: string }>(sql`
-      select last_error from content_verification_jobs where last_error is not null order by updated_at desc limit 1
+      select last_error from content_verification_jobs where status = 'failed' and last_error is not null order by updated_at desc limit 1
     `);
     const lastRunAt =
       result.rows

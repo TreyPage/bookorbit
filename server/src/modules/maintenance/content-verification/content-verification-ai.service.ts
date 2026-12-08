@@ -195,12 +195,34 @@ function normalizeIdentity(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/** Normalize bounded English cardinal numbers only for title comparison, not evidence validation. */
+function normalizeTitleNumbers(value: string): string {
+  const units = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+    'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const tens = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  const tokens = value.split(' ');
+  const result: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const ten = tens.indexOf(tokens[i]);
+    const unit = units.indexOf(tokens[i]);
+    if (ten >= 0) {
+      const next = units.indexOf(tokens[i + 1]);
+      result.push(String((ten + 2) * 10 + (next > 0 && next < 10 ? next : 0)));
+      if (next > 0 && next < 10) i++;
+    } else {
+      result.push(unit >= 0 ? String(unit) : tokens[i]);
+    }
+  }
+  return result.join(' ');
+}
+
 function sameBibliographicTitle(expected: string, detected: string): boolean {
   const expectedNormalized = normalizeIdentity(expected);
   const detectedNormalized = normalizeIdentity(detected);
   if (expectedNormalized === detectedNormalized) return true;
   const expectedDate = numericDateTitle(expectedNormalized);
   if (expectedDate && expectedDate === numericDateTitle(detectedNormalized)) return true;
+  if (/\d/.test(expectedNormalized + detectedNormalized) && normalizeTitleNumbers(expectedNormalized) === normalizeTitleNumbers(detectedNormalized)) return true;
 
   const expectedSubtitle = normalizeIdentity(expected.replace(/[:—–]/g, ' subtitle '));
   const detectedSubtitle = normalizeIdentity(detected.replace(/[:—–]/g, ' subtitle '));
