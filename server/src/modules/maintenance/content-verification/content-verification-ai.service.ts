@@ -220,11 +220,34 @@ function sameBibliographicTitle(expected: string, detected: string): boolean {
   const expectedNormalized = normalizeIdentity(expected);
   const detectedNormalized = normalizeIdentity(detected);
   if (expectedNormalized === detectedNormalized) return true;
+  const expectedDate = numericDateTitle(expectedNormalized);
+  if (expectedDate && expectedDate === numericDateTitle(detectedNormalized)) return true;
   if (/\d/.test(expectedNormalized + detectedNormalized) && normalizeTitleNumbers(expectedNormalized) === normalizeTitleNumbers(detectedNormalized)) return true;
 
   const expectedSubtitle = normalizeIdentity(expected.replace(/[:—–]/g, ' subtitle '));
   const detectedSubtitle = normalizeIdentity(detected.replace(/[:—–]/g, ' subtitle '));
   return detectedSubtitle.startsWith(expectedNormalized + ' subtitle ') || expectedSubtitle.startsWith(detectedNormalized + ' subtitle ');
+}
+
+/** Compare three-part numeric date titles without broad fuzzy title matching. */
+function numericDateTitle(value: string): string | null {
+  const units = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const tens = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  const tokens = value.split(' ');
+  const numbers: number[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (/^\d{1,2}$/.test(token)) numbers.push(Number(token));
+    else if (units.includes(token)) numbers.push(units.indexOf(token));
+    else if (tens.includes(token)) {
+      let number = (tens.indexOf(token) + 2) * 10;
+      const next = units.indexOf(tokens[i + 1]);
+      if (next > 0 && next < 10) { number += next; i++; }
+      numbers.push(number);
+    } else return null;
+  }
+  if (numbers.length !== 3 || numbers[0] < 1 || numbers[0] > 12 || numbers[1] < 1 || numbers[1] > 31) return null;
+  return numbers.join('/');
 }
 
 function sameAuthor(expected: string, detected: string): boolean {
