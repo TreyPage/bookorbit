@@ -114,6 +114,11 @@ function clearDetails() {
   suggestions.value = null
   detailBusy.value = false
 }
+function resetMetadataPage() {
+  page.value = 1
+  void loadMetadata()
+}
+
 async function loadMetadata() {
   if (!canEdit.value || listBusy.value) return
   clearDetails()
@@ -253,10 +258,7 @@ onUnmounted(stop)
             v-model="issue"
             :disabled="listBusy"
             class="rounded border border-input bg-background p-2"
-            @change="
-              page = 1
-              loadMetadata()
-            "
+            @change="resetMetadataPage"
           >
             <option value="all">{{ t('tools.ai.all') }}</option>
             <option v-for="key in metadataIssues" :key="key" :value="key">{{ t('tools.ai.' + key) }}</option>
