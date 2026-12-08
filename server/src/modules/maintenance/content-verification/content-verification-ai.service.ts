@@ -118,10 +118,14 @@ export class ContentVerificationAiService {
       if (comparison.status !== 'inconclusive' && comparison.confidence >= 0.85) {
         await this.repository?.cacheIdentity(key, extracted);
       }
-      this.logger.log(`[content-verification.ai] completed status=${comparison.status} confidence=${comparison.confidence} durationMs=${Date.now() - started}`);
+      this.logger.log(
+        `[content-verification.ai] completed status=${comparison.status} confidence=${comparison.confidence} durationMs=${Date.now() - started}`,
+      );
       return comparison;
     } catch (error) {
-      this.logger.warn(`[content-verification.ai] failed durationMs=${Date.now() - started} errorType=${error instanceof Error ? error.name : 'Unknown'}`);
+      this.logger.warn(
+        `[content-verification.ai] failed durationMs=${Date.now() - started} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
+      );
       throw error;
     }
   }
