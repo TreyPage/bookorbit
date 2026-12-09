@@ -12,6 +12,7 @@ import { BookRequestDownloadRepository } from './book-request-download.repositor
 import { DirectDownloadService } from './direct-download.service';
 import { RequestFulfillmentService } from './request-fulfillment.service';
 import { RequestAutomationSettingsService } from './request-automation-settings.service';
+import { RequestVerificationService } from './request-verification.service';
 
 /**
  * A torrent with no seeders can sit at zero for a long time and still be worth waiting for, so
@@ -64,6 +65,7 @@ export class RequestWatchdogService implements OnApplicationBootstrap {
     private readonly auditEvents: AuditEventsService,
     private readonly direct: DirectDownloadService,
     private readonly automationSettings: RequestAutomationSettingsService,
+    private readonly verification: RequestVerificationService,
   ) {}
 
   /**
@@ -283,6 +285,7 @@ export class RequestWatchdogService implements OnApplicationBootstrap {
   private async failStuckImports(): Promise<void> {
     const rows = await this.downloads.findByStatusOlderThan(IMPORT_STUCK, new Date(Date.now() - IMPORT_TIMEOUT_MS), 'state-change');
     for (const row of rows) {
+      if (await this.verification.recoverStagedImport(row)) continue;
       const reason = 'The import did not finish within an hour';
       const failed = await this.fulfillment.failDownload(row, reason);
       if (!failed) continue;

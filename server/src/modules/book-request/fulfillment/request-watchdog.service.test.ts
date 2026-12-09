@@ -24,6 +24,7 @@ function makeService(
   const auditEvents = { emit: vi.fn() };
   const direct = { reapStaging: vi.fn().mockResolvedValue(0), resume: vi.fn().mockResolvedValue(true) };
   const automationSettings = { get: vi.fn().mockResolvedValue({ stalledDownloadTimeoutHours: 12 }) };
+  const verification = { recoverStagedImport: vi.fn().mockResolvedValue(false) };
 
   return {
     service: new RequestWatchdogService(
@@ -34,6 +35,7 @@ function makeService(
       auditEvents as never,
       direct as never,
       automationSettings as never,
+      verification as never,
     ),
     downloads,
     fulfillment,
@@ -42,6 +44,7 @@ function makeService(
     auditEvents,
     direct,
     automationSettings,
+    verification,
   };
 }
 
@@ -138,6 +141,15 @@ describe('RequestWatchdogService.sweep', () => {
     expect(fulfillment.failDownload).toHaveBeenCalledWith({ id: 13 }, 'The import did not finish within an hour');
   });
 
+  it('does not fail an import owned by staged verification recovery', async () => {
+    const row = { id: 13, status: 'importing', bookDockFileId: 100 } as BookRequestDownloadRow;
+    const { service, fulfillment, verification } = makeService({ 'completed,importing': [row] });
+    verification.recoverStagedImport.mockResolvedValue(true);
+    await service.sweep();
+    expect(verification.recoverStagedImport).toHaveBeenCalledWith(row);
+    expect(fulfillment.failDownload).not.toHaveBeenCalled();
+  });
+
   it('swallows a sweep failure rather than crashing the scheduler', async () => {
     const { service } = makeService();
     const downloads = { findByStatusOlderThan: vi.fn().mockRejectedValue(new Error('db down')) };
@@ -149,6 +161,7 @@ describe('RequestWatchdogService.sweep', () => {
       { emit: vi.fn() } as never,
       {} as never,
       { get: vi.fn().mockResolvedValue({ stalledDownloadTimeoutHours: 12 }) } as never,
+      { recoverStagedImport: vi.fn().mockResolvedValue(false) } as never,
     );
 
     await expect(broken.sweep()).resolves.toBe(true);
