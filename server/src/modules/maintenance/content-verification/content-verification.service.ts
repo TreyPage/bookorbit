@@ -123,6 +123,10 @@ export class ContentVerificationService {
     });
   }
 
+  async testTranscriptionProvider() {
+    return this.serializeVerification(() => this.transcription.testProvider());
+  }
+
   async providerHealth() {
     const [ai, transcription] = await Promise.all([this.ai.health(), this.transcription.health()]);
     return { ai, transcription };
