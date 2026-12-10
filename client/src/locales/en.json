@@ -9698,6 +9698,10 @@
       "MEDIUM_UNCOVERED": "No enabled search source carries this kind of book, so nothing was searched for this request",
       "PROFILE_EXCLUDED_ALL": "No release matched the profile for this medium, so this one needs a release picked by hand",
       "ALL_TRIED": "Every release good enough to grab has already been tried, so this one needs a release picked by hand",
+      "NO_RELEASES_FOUND": "No releases were returned. The score floor was not applied.",
+      "SEARCH_SOURCES_UNAVAILABLE": "All attempted search sources failed or were throttled. No releases could be evaluated.",
+      "SEARCH_PARTIAL": "No eligible releases returned by responding sources; some sources failed or were throttled.",
+      "RELEASES_FILTERED": "Search results were excluded by hard filters before scoring.",
       "BELOW_SCORE_FLOOR": "No release scored {floor} or better, so this one needs a release picked by hand",
       "ALL_BLOCKED": "Every release good enough to grab was ruled out by an earlier failure, so this one needs a release picked by hand",
       "ABANDONED": "No release was picked, so this download was not started"
