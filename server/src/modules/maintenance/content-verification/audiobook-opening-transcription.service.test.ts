@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 import { AudiobookOpeningTranscriptionService, encodeVerificationWav, EmptyAudioSampleError, extractOpeningAudioSample } from './audiobook-opening-transcription.service';
@@ -35,6 +38,25 @@ describe('AudiobookOpeningTranscriptionService', () => {
 
   it('rejects relative audiobook paths before invoking ffmpeg', async () => {
     await expect(extractOpeningAudioSample('relative/book.m4b')).rejects.toThrow('Audiobook path must be absolute');
+  });
+
+  it('returns a valid source cache hit without decoding or contacting STT', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'verification-cache-'));
+    try {
+      const path = join(dir, 'book.m4b');
+      await writeFile(path, 'not decodable');
+      const hit = { transcript: 'Dune by Frank Herbert', sampleSeconds: 30, offsetSeconds: 0, model: 'test' };
+      const repo = { readIdentity: vi.fn().mockResolvedValue(hit) };
+      const config = { get: (key: string) => ({
+        'contentVerification.sttBaseUrl': 'http://stt/v1',
+        'contentVerification.sttModel': 'test',
+      } as Record<string, string>)[key] };
+      const service = new AudiobookOpeningTranscriptionService(config as never, repo as never);
+      await expect(service.transcribe(path)).resolves.toEqual(hit);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('requires an explicitly configured transcription endpoint', async () => {
