@@ -432,6 +432,19 @@ export class IndexerSearchService {
           () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
         );
       }
+      // Broaden only the remote query, never the original scoring identity.
+      // A colon-delimited subtitle is often absent from a release name.
+      const shortTitle = query.title.split(/:\s+/u, 1)[0]?.trim();
+      if (releases.length === 0 && indexerQuery.kind === 'titleAuthor' &&
+          shortTitle && shortTitle.length >= 4 && shortTitle !== query.title.trim() && !deadline.aborted) {
+        const shortQuery = { ...indexerScopedQuery, title: shortTitle, author: query.author };
+        indexerQuery = { kind: 'titleAuthor', value: buildSearchText(shortQuery) };
+        releases = await withDeadline(
+          adapter.search(shortQuery, config, deadline),
+          deadline,
+          () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
+        );
+      }
       if (releases.length === 0 && config.autoExpandCategories && config.categories[query.mediaKind].length > 0) {
         releases = await withDeadline(
           adapter.search(
