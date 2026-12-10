@@ -6,8 +6,9 @@ import { probeVerificationProvider, readProviderJson } from './provider-response
 import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { stat, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 
 const OPENING_SAMPLE_SECONDS = 30;
 const MAX_AUDIO_SAMPLE_BYTES = 16 * 1024 * 1024;
@@ -156,7 +157,14 @@ export class AudiobookOpeningTranscriptionService {
       const { stdout } = await promisify(execFile)('espeak-ng', [
         '--stdout', '-s', '140', 'The lantern archive by Morgan Vale.',
       ], { encoding: 'buffer', timeout: 10_000, maxBuffer: MAX_AUDIO_SAMPLE_BYTES });
-      audio = stdout;
+      const dir = await mkdtemp(join(tmpdir(), 'verification-diagnostic-'));
+      try {
+        const path = join(dir, 'sample.wav');
+        await writeFile(path, stdout);
+        audio = await extractOpeningAudioSample(path, this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     } catch {
       return { status: 'sample_generation_failed', durationMs: Date.now() - started };
     }
