@@ -686,7 +686,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: 'library-integrity/content-verification',
             name: 'tools-library-integrity-content-verification',
-            redirect: { name: 'tools-ai' },
+            component: () => import('@/features/tools/ai/views/AiToolsView.vue'),
             meta: { title: () => t('tools.libraryIntegrity.contentVerification.title') },
           },
           {
@@ -709,8 +709,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: 'ai',
             name: 'tools-ai',
-            component: () => import('@/features/tools/ai/views/AiToolsView.vue'),
-            meta: { title: () => t('tools.ai.title') },
+            redirect: { name: 'tools-library-integrity-content-verification' },
           },
           {
             path: 'chapter-health',
