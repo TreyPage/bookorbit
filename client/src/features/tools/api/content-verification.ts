@@ -2,7 +2,7 @@ import { api } from '@/lib/api'
 
 export type ContentVerificationStatus = 'match' | 'mismatch' | 'inconclusive' | 'error'
 export type ContentVerificationReviewStatus = 'confirmed_mismatch' | 'false_positive' | 'needs_recheck'
-export type ContentVerificationFilter = 'all' | 'needs_review' | 'reviewed' | 'mismatch'
+export type ContentVerificationFilter = 'all' | 'needs_review' | 'reviewed' | 'mismatch' | 'verified' | 'unverified' | 'history'
 
 export interface ContentVerificationEvidence {
   label: string
