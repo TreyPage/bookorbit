@@ -109,7 +109,7 @@ export class IndexerSearchService {
     for (const [id, until] of this.throttleUntil) {
       if (until <= started) this.throttleUntil.delete(id);
     }
-    const outcomes = await this.searchAll(searchable, query);
+    const outcomes = await this.searchAll(searchable, query, scoringRequest.authors);
 
     const candidates = new Map<string, ReleaseCandidate>();
     const statuses: IndexerSearchStatus[] = [];
@@ -327,7 +327,7 @@ export class IndexerSearchService {
     return !config.isbnSearchDisabled && this.registry.find(config.adapterType)?.supportsIsbnSearch === true;
   }
 
-  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery): Promise<SearchOutcome[]> {
+  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery, authors: readonly string[]): Promise<SearchOutcome[]> {
     const outcomes: SearchOutcome[] = [];
     const queue = [...configs];
     const managerDeadlines = new Map<number, number>();
@@ -340,7 +340,7 @@ export class IndexerSearchService {
 
     const worker = async (): Promise<void> => {
       for (let config = queue.shift(); config !== undefined; config = queue.shift()) {
-        outcomes.push(await this.searchOne(config, query, config.managerId == null ? undefined : managerDeadlines.get(config.managerId)));
+        outcomes.push(await this.searchOne(config, query, authors, config.managerId == null ? undefined : managerDeadlines.get(config.managerId)));
       }
     };
 
@@ -350,7 +350,7 @@ export class IndexerSearchService {
     return outcomes.sort((a, b) => (order.get(a.config.id) ?? 0) - (order.get(b.config.id) ?? 0));
   }
 
-  private async searchOne(config: ResolvedIndexerConfig, query: ReleaseQuery, managerDeadlineAt?: number): Promise<SearchOutcome> {
+  private async searchOne(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], managerDeadlineAt?: number): Promise<SearchOutcome> {
     // A credential nothing can read is this source's own problem and nobody else's. Reported here
     // rather than thrown at the resolve, so a rotated encryption key costs the operator one row in
     // the source list instead of the entire search.
@@ -370,7 +370,7 @@ export class IndexerSearchService {
           return { config, releases: [], failure: 'throttled', cooldownSkipped: true,
             error: `${config.name} is cooling down after throttling until ${new Date(until).toISOString()}` };
         }
-        const outcome = await this.searchResolved(await this.indexers.resolveConfig(config.id), query, managerDeadlineAt);
+        const outcome = await this.searchResolved(await this.indexers.resolveConfig(config.id), query, authors, managerDeadlineAt);
         if (outcome.failure === 'throttled') {
           this.throttleUntil.set(config.id, Date.now() + THROTTLE_COOLDOWN_MS);
         } else {
@@ -384,7 +384,7 @@ export class IndexerSearchService {
     });
   }
 
-  private async searchResolved(config: ResolvedIndexerConfig, query: ReleaseQuery, managerDeadlineAt?: number): Promise<SearchOutcome> {
+  private async searchResolved(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], managerDeadlineAt?: number): Promise<SearchOutcome> {
     const adapter = this.registry.find(config.adapterType);
     if (!adapter) {
       // A row whose adapter is no longer part of the build. It is kept rather than deleted, so
@@ -441,6 +441,16 @@ export class IndexerSearchService {
         indexerQuery = { kind: 'titleAuthor', value: buildSearchText(shortQuery) };
         releases = await withDeadline(
           adapter.search(shortQuery, config, deadline),
+          deadline,
+          () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
+        );
+      }
+      const alternateAuthor = authors.map(author => author.trim()).find(author => author && author.toLowerCase() !== query.author?.trim().toLowerCase());
+      if (releases.length === 0 && indexerQuery.kind === 'titleAuthor' && alternateAuthor && !deadline.aborted) {
+        const alternateQuery = { ...indexerScopedQuery, author: alternateAuthor };
+        indexerQuery = { kind: 'titleAuthor', value: buildSearchText(alternateQuery) };
+        releases = await withDeadline(
+          adapter.search(alternateQuery, config, deadline),
           deadline,
           () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
         );
