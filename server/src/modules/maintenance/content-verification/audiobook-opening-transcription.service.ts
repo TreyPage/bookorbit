@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { ContentVerificationRepository } from './content-verification.repository';
 import { probeVerificationProvider, readProviderJson } from './provider-response';
 import { spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 
@@ -146,10 +148,36 @@ export class AudiobookOpeningTranscriptionService {
     );
   }
 
+  async testProvider() {
+    if (!this.isConfigured()) return { status: 'not_configured', durationMs: 0 };
+    const started = Date.now();
+    let audio: Buffer;
+    try {
+      const { stdout } = await promisify(execFile)('espeak-ng', [
+        '--stdout', '-s', '140', 'The lantern archive by Morgan Vale.',
+      ], { encoding: 'buffer', timeout: 10_000, maxBuffer: MAX_AUDIO_SAMPLE_BYTES });
+      audio = stdout;
+    } catch {
+      return { status: 'sample_generation_failed', durationMs: Date.now() - started };
+    }
+    try {
+      const transcript = await this.requestTranscript(audio);
+      const words = transcript.toLowerCase().match(/[a-z]+/g) ?? [];
+      return {
+        status: words.includes('lantern') && words.includes('archive') ? 'passed' : 'unexpected_result',
+        durationMs: Date.now() - started,
+      };
+    } catch (error) {
+      return {
+        status: error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'timeout' : 'failed',
+        durationMs: Date.now() - started,
+      };
+    }
+  }
+
   async transcribe(absolutePath: string, offsetSeconds = 0, sampleSeconds = OPENING_SAMPLE_SECONDS): Promise<OpeningAudioTranscript> {
     const baseUrl = this.config.get<string>('contentVerification.sttBaseUrl')?.replace(/\/$/, '');
     const model = this.config.get<string>('contentVerification.sttModel') || 'Systran/faster-whisper-small';
-    const apiKey = this.config.get<string>('contentVerification.sttApiKey');
     if (!baseUrl) throw new ServiceUnavailableException('Audiobook transcription provider is not configured');
 
     const ffmpegPath = this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg';
@@ -194,6 +222,16 @@ export class AudiobookOpeningTranscriptionService {
       this.logger.log('[content-verification.stt] cache hit');
       return remember(cached, actualSampleSeconds);
     }
+    const transcript = await this.requestTranscript(audio);
+    await this.repository?.cacheTranscript(cacheKey, transcript);
+    return remember(transcript, actualSampleSeconds);
+  }
+
+  private async requestTranscript(audio: Buffer): Promise<string> {
+    const baseUrl = this.config.get<string>('contentVerification.sttBaseUrl')?.replace(/\/$/, '');
+    const model = this.config.get<string>('contentVerification.sttModel') || 'Systran/faster-whisper-small';
+    const apiKey = this.config.get<string>('contentVerification.sttApiKey');
+    if (!baseUrl) throw new ServiceUnavailableException('Audiobook transcription provider is not configured');
     const form = new FormData();
     form.set('model', model);
     form.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'opening.wav');
@@ -216,9 +254,8 @@ export class AudiobookOpeningTranscriptionService {
         throw new ServiceUnavailableException('Audiobook transcription provider returned an invalid transcript');
       }
       const transcript = result.text.trim().slice(0, 12_000);
-      await this.repository?.cacheTranscript(cacheKey, transcript);
       this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
-      return remember(transcript, actualSampleSeconds);
+      return transcript;
     } catch (error) {
       this.logger.warn(
         `[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
