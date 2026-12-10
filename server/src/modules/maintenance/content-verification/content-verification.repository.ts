@@ -334,6 +334,24 @@ export class ContentVerificationRepository {
     `);
   }
 
+  async enqueueAllVerificationJobs(includeAudiobooks: boolean): Promise<void> {
+    await this.db.execute(sql`
+      insert into content_verification_jobs (file_id, identity)
+      select ${bookFiles.id}, ${this.jobIdentity()} from ${bookFiles}
+      join ${books} on ${books.id} = ${bookFiles.bookId}
+      join ${bookMetadata} on ${bookMetadata.bookId} = ${books.id}
+      where ${books.status} = 'present' and ${bookFiles.role} = 'content'
+        and btrim(${bookMetadata.title}) <> ''
+        and (lower(${bookFiles.format}) = 'epub' or (
+          ${includeAudiobooks} and lower(${bookFiles.format}) in ('m4b','m4a','mp3','aac','flac','ogg','opus','wav')
+          and (${bookFiles.sortOrder} is null or ${bookFiles.sortOrder} = 0)
+        ))
+      on conflict (file_id) do update set identity = excluded.identity, status = 'queued',
+        attempts = 0, available_at = now(), updated_at = now(), last_error = null, claim_token = null
+      where content_verification_jobs.status not in ('queued', 'processing')
+    `);
+  }
+
   async recoverJobs(): Promise<void> {
     await this.db.execute(sql`
       update content_verification_jobs set status = case when attempts >= 3 then 'failed' else 'queued' end,
