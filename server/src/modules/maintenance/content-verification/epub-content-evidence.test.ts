@@ -65,6 +65,19 @@ describe('extractEpubContentEvidence', () => {
     expect(result.integrityIssues).toContain('EPUB reading order references a missing archive document');
   });
 
+  it('collects distinct additional evidence beyond the initial spine window', async () => {
+    const entries = Array.from({ length: 32 }, (_, i) => ({ id: 'p' + i, path: 'p' + i + '.xhtml' }));
+    const opf = '<package><manifest>' + entries.map(e => '<item id="' + e.id + '" href="' + e.path + '" media-type="application/xhtml+xml"/>').join('') +
+      '</manifest><spine>' + entries.map(e => '<itemref idref="' + e.id + '"/>').join('') + '</spine></package>';
+    openFile.mockResolvedValue({ files: [
+      zipFile('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'),
+      zipFile('book.opf', opf),
+      ...entries.map(e => zipFile(e.path, '<html><body>' + e.id + '</body></html>')),
+    ] });
+    const result = await extractEpubContentEvidence('/books/example.epub', { expanded: true, excludePaths: entries.slice(0, 24).map(e => e.path) });
+    expect(result.documents.map(d => d.path)).toEqual(entries.slice(24).map(e => e.path));
+  });
+
   it('rejects archives without a container document', async () => {
     openFile.mockResolvedValue({ files: [] });
     await expect(extractEpubContentEvidence('/books/broken.epub')).rejects.toThrow('EPUB container.xml is missing');
