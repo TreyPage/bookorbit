@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { ContentVerificationRepository } from './content-verification.repository';
 import { probeVerificationProvider, readProviderJson } from './provider-response';
 import { spawn } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 
 const OPENING_SAMPLE_SECONDS = 30;
@@ -152,6 +153,31 @@ export class AudiobookOpeningTranscriptionService {
     if (!baseUrl) throw new ServiceUnavailableException('Audiobook transcription provider is not configured');
 
     const ffmpegPath = this.config.get<string>('audioTools.ffmpegPath') || 'ffmpeg';
+    // Short-lived source lookup avoids decoding an unchanged file again.
+    // Include inode and change time as well as modification time and size.
+    const sourceKey = async () => {
+      const info = await stat(absolutePath, { bigint: true });
+      return createHash('sha256').update(JSON.stringify([
+        'transcript-source-wav-v1', baseUrl, model, ffmpegPath, absolutePath,
+        String(info.dev), String(info.ino), String(info.size), String(info.mtimeNs), String(info.ctimeNs),
+        offsetSeconds, sampleSeconds,
+      ])).digest('hex');
+    };
+    const key = this.repository ? await sourceKey() : null;
+    if (key) {
+      const hit = await this.repository?.readIdentity<OpeningAudioTranscript>(key);
+      if (hit && typeof hit.transcript === 'string' && hit.model === model &&
+          hit.offsetSeconds === offsetSeconds && hit.sampleSeconds >= 1 && hit.sampleSeconds <= sampleSeconds &&
+          await sourceKey() === key) {
+        this.logger.log('[content-verification.stt] source cache hit; extraction skipped');
+        return hit;
+      }
+    }
+    const remember = async (transcript: string, duration: number): Promise<OpeningAudioTranscript> => {
+      const result = { transcript, sampleSeconds: duration, offsetSeconds, model };
+      if (key && await sourceKey() === key) await this.repository?.cacheIdentity(key, result);
+      return result;
+    };
     const started = Date.now();
     this.logger.log(`[content-verification.stt] extracting sample offsetSeconds=${offsetSeconds} sampleSeconds=${sampleSeconds}`);
     const audio = await extractOpeningAudioSample(absolutePath, ffmpegPath, offsetSeconds, sampleSeconds).catch((error: unknown) => {
@@ -166,7 +192,7 @@ export class AudiobookOpeningTranscriptionService {
     const cached = await this.repository?.readTranscript(cacheKey);
     if (cached !== undefined && cached !== null) {
       this.logger.log('[content-verification.stt] cache hit');
-      return { transcript: cached, sampleSeconds: actualSampleSeconds, offsetSeconds, model };
+      return remember(cached, actualSampleSeconds);
     }
     const form = new FormData();
     form.set('model', model);
@@ -192,7 +218,7 @@ export class AudiobookOpeningTranscriptionService {
       const transcript = result.text.trim().slice(0, 12_000);
       await this.repository?.cacheTranscript(cacheKey, transcript);
       this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
-      return { transcript, sampleSeconds: actualSampleSeconds, offsetSeconds, model };
+      return remember(transcript, actualSampleSeconds);
     } catch (error) {
       this.logger.warn(
         `[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
