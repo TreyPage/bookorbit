@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { BookRequestDownloadItem, BookRequestItem, BookRequestProgressEvent } from '@bookorbit/types'
-import { requestOutcome } from '../requestOutcome'
+import { requestFailureText, requestOutcome } from '../requestOutcome'
 
 const TIME = 'just now'
 const formatTime = () => TIME
@@ -21,6 +21,12 @@ function request(overrides: Partial<BookRequestItem> = {}): BookRequestItem {
 function download(status: BookRequestDownloadItem['status']): BookRequestDownloadItem {
   return { id: 7, status } as BookRequestDownloadItem
 }
+
+describe('requestFailureText', () => {
+  it('falls back to server prose for an unknown translation key', () => {
+    expect(requestFailureText(request({ failureCode: 'NO_RELEASES_FOUND', statusReason: 'No releases' }), key => key)).toBe('No releases')
+  })
+})
 
 describe('requestOutcome', () => {
   it('reports a live transfer over anything the status would say', () => {
@@ -80,7 +86,7 @@ describe('requestOutcome', () => {
   })
 
   it.each([
-    ['approved', 'atStage.release'],
+    ['approved', 'awaitingRelease'],
     ['searching', 'atStage.release'],
     ['grabbed', 'atStage.downloading'],
     ['importing', 'atStage.filed'],
