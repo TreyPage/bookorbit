@@ -114,6 +114,24 @@ function makeService(
 }
 
 describe('IndexerSearchService', () => {
+  it('tries a shortened subtitle query only after the original text searches return nothing', async () => {
+    const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([release()]);
+    const { service } = makeService([indexer()], { torznab: { search } });
+    const result = await service.search(request({ title: 'Dune: A Novel' }));
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(search).toHaveBeenNthCalledWith(3, expect.objectContaining({ title: 'Dune', author: 'Frank Herbert' }), expect.anything(), expect.any(AbortSignal));
+    expect(result.releases).toHaveLength(1);
+    expect(result.indexers[0].query?.value).toContain('Dune');
+    expect(result.indexers[0].query?.value).not.toContain('A Novel');
+  });
+
+  it('does not shorten a title when the original search returns releases', async () => {
+    const search = vi.fn().mockResolvedValue([release()]);
+    const { service } = makeService([indexer()], { torznab: { search } });
+    await service.search(request({ title: 'Dune: A Novel' }));
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
   it('skips a throttled source across requests until cooldown expires while other sources continue', async () => {
     const clock = vi.spyOn(Date, 'now');
     const now = Date.now();
