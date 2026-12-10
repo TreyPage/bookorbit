@@ -27,17 +27,18 @@ const sections = computed<ToolSection[]>(() => {
     result.push({ label: t('tools.header.libraryIntegrity'), routeName: 'tools-library-integrity' })
   }
 
-  if (hasPermission('library_edit_metadata')) {
-    result.push({ label: t('tools.header.chapterHealth'), routeName: 'tools-chapter-health' })
-  }
-
   if (
     hasPermission('library_edit_metadata') ||
     hasPermission('manage_libraries') ||
     hasPermission('manage_app_settings') ||
     hasPermission('library_download')
   ) {
-    result.push({ label: t('tools.ai.title'), routeName: 'tools-ai' })
+    if (!hasPermission('library_delete_books')) {
+      result.push({ label: t('tools.libraryIntegrity.contentVerification.title'), routeName: 'tools-library-integrity-content-verification' })
+      if (hasPermission('library_edit_metadata')) {
+        result.push({ label: t('tools.header.chapterHealth'), routeName: 'tools-chapter-health' })
+      }
+    }
   }
   return result
 })
@@ -61,7 +62,8 @@ function navigateToSection(section: ToolSection): void {
       :class="
         route.name === section.routeName ||
         (section.routeName === 'tools-library-integrity' &&
-          ['tools-missing-resources', 'tools-library-integrity-duplicate-formats'].includes(String(route.name)))
+          (String(route.name).startsWith('tools-library-integrity-') ||
+            ['tools-missing-resources', 'tools-chapter-health', 'tools-duplicate-books', 'tools-book-merge'].includes(String(route.name))))
           ? 'border-primary text-foreground'
           : 'border-transparent text-muted-foreground hover:text-foreground'
       "
