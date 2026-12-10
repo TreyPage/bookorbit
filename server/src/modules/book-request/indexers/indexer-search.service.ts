@@ -36,6 +36,7 @@ import { buildSearchText } from './search-text';
  * and a repeat open of the picker is served from the cache instead of hitting the trackers again.
  */
 const MAX_CONCURRENT_SEARCHES = 3;
+const THROTTLE_COOLDOWN_MS = 15 * 60_000;
 const RESULT_LIMIT_PER_INDEXER = 50;
 const CACHE_TTL_MS = 3 * 60 * 1000;
 const ACTIONABLE_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -67,6 +68,7 @@ interface IndexerSearchOptions {
 export class IndexerSearchService {
   private readonly logger = new Logger(IndexerSearchService.name);
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly throttleUntil = new Map<number, number>();
 
   constructor(
     private readonly indexers: IndexerConfigService,
@@ -104,6 +106,9 @@ export class IndexerSearchService {
     const uncoveredIndexerCount = configs.length - compatible.length;
 
     const started = Date.now();
+    for (const [id, until] of this.throttleUntil) {
+      if (until <= started) this.throttleUntil.delete(id);
+    }
     const outcomes = await this.searchAll(searchable, query);
 
     const candidates = new Map<string, ReleaseCandidate>();
@@ -234,7 +239,7 @@ export class IndexerSearchService {
     // an operator-facing fact rather than part of the answer. A write that fails costs a badge.
     void this.indexers
       .recordSearchOutcomes(
-        statuses.map((status) => ({ indexerId: status.indexerId, ok: status.ok, error: status.ok ? null : (status.error ?? null) })),
+        statuses.filter((status) => !outcomes.some((outcome) => outcome.config.id === status.indexerId && outcome.cooldownSkipped)).map((status) => ({ indexerId: status.indexerId, ok: status.ok, error: status.ok ? null : (status.error ?? null) })),
       )
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -359,7 +364,19 @@ export class IndexerSearchService {
 
     return this.operationLock.run(config.id, async () => {
       try {
-        return await this.searchResolved(await this.indexers.resolveConfig(config.id), query, managerDeadlineAt);
+        // Check inside the shared operation lock so queued searches also observe a new throttle.
+        const until = this.throttleUntil.get(config.id) ?? 0;
+        if (until > Date.now()) {
+          return { config, releases: [], failure: 'throttled', cooldownSkipped: true,
+            error: `${config.name} is cooling down after throttling until ${new Date(until).toISOString()}` };
+        }
+        const outcome = await this.searchResolved(await this.indexers.resolveConfig(config.id), query, managerDeadlineAt);
+        if (outcome.failure === 'throttled') {
+          this.throttleUntil.set(config.id, Date.now() + THROTTLE_COOLDOWN_MS);
+        } else {
+          this.throttleUntil.delete(config.id);
+        }
+        return outcome;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { config, releases: [], failure: 'error', error: message };
@@ -464,6 +481,7 @@ export class IndexerSearchService {
 }
 
 interface SearchOutcome {
+  cooldownSkipped?: boolean;
   config: ResolvedIndexerConfig;
   releases: ReleaseCandidate[];
   query?: IndexerSearchQuery;
