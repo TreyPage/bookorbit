@@ -203,6 +203,12 @@ export async function startContentVerificationBatch(): Promise<ContentVerificati
   return response.json() as Promise<ContentVerificationJobStatus>
 }
 
+export async function queueAllContentVerification(): Promise<ContentVerificationJobStatus> {
+  const response = await api('/api/v1/maintenance/content-verification/background/queue-all', { method: 'POST' })
+  if (!response.ok) throw new Error('Unable to queue library verification')
+  return response.json()
+}
+
 export interface VerificationHistoryRecord {
   recordedAt: string
   snapshot: { status?: string; explanation?: string }
