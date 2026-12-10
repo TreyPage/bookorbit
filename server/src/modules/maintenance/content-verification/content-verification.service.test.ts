@@ -45,6 +45,7 @@ describe('ContentVerificationService', () => {
     listCandidates: vi.fn(),
     saveResult: vi.fn(),
     updateReview: vi.fn(),
+    enqueueJobs: vi.fn().mockResolvedValue(undefined),
     findCorrectionContext: vi.fn(),
     applyFileCorrection: vi.fn(),
     isBookFolderPathTaken: vi.fn(),
@@ -134,6 +135,17 @@ describe('ContentVerificationService', () => {
         reviewedAt: expect.any(Date),
       }),
     );
+  });
+
+  it('queues a requested recheck even when a previous job failed', async () => {
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'abc123', expectedTitle: 'Dune', expectedAuthors: ['Frank Herbert'], status: 'inconclusive',
+    });
+    repository.updateReview.mockResolvedValue({
+      fileHash: 'abc123', expectedTitle: 'Dune', expectedAuthors: ['Frank Herbert'], reviewStatus: 'needs_recheck',
+    });
+    await service.reviewFile({ id: 10 } as never, 7, 'needs_recheck');
+    expect(repository.enqueueJobs).toHaveBeenCalledWith([7], true);
   });
 
   it('rejects mismatch confirmation when the AI result is not a mismatch', async () => {

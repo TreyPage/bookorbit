@@ -165,6 +165,7 @@ export class ContentVerificationService {
         reviewedAt: new Date(),
       });
       if (!result) throw new NotFoundException('Content verification result not found');
+      if (reviewStatus === 'needs_recheck') await this.repository.enqueueJobs([fileId], true);
       return {
         ...result,
         stale:
