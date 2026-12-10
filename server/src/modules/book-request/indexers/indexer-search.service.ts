@@ -109,7 +109,7 @@ export class IndexerSearchService {
     for (const [id, until] of this.throttleUntil) {
       if (until <= started) this.throttleUntil.delete(id);
     }
-    const outcomes = await this.searchAll(searchable, query);
+    const outcomes = await this.searchAll(searchable, query, scoringRequest.authors);
 
     const candidates = new Map<string, ReleaseCandidate>();
     const statuses: IndexerSearchStatus[] = [];
@@ -327,7 +327,7 @@ export class IndexerSearchService {
     return !config.isbnSearchDisabled && this.registry.find(config.adapterType)?.supportsIsbnSearch === true;
   }
 
-  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery): Promise<SearchOutcome[]> {
+  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery, authors: readonly string[]): Promise<SearchOutcome[]> {
     const outcomes: SearchOutcome[] = [];
     const queue = [...configs];
     const managerDeadlines = new Map<number, number>();
