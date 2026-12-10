@@ -37,6 +37,12 @@ export class ContentVerificationController {
     return this.service.testIdentityProvider();
   }
 
+  @Post('background/providers/test-transcription')
+  @RequirePermission(Permission.ManageLibraries)
+  testTranscriptionProvider() {
+    return this.service.testTranscriptionProvider();
+  }
+
   @Get('background/providers')
   @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getProviders() {
