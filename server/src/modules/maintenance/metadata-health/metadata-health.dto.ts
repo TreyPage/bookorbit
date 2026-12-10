@@ -4,6 +4,7 @@ import type { MetadataHealthIssue } from '../content-verification/content-verifi
 
 const ISSUES = [
   'all',
+  'priority',
   'missingTitle',
   'missingAuthor',
   'missingDescription',
@@ -15,7 +16,7 @@ const ISSUES = [
 export class MetadataHealthListDto {
   @IsOptional()
   @IsIn(ISSUES)
-  issue?: MetadataHealthIssue | 'all';
+  issue?: MetadataHealthIssue | 'all' | 'priority';
 
   @IsOptional()
   @Type(() => Number)
