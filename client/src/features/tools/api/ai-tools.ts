@@ -63,6 +63,15 @@ export interface ChapterCandidate {
   source: string | null
 }
 
+export interface VerificationBatchRun {
+  startedAt: string
+  finishedAt: string
+  manual: boolean
+  status: 'completed' | 'failed'
+}
+export const fetchVerificationHistory = () =>
+  apiJson<VerificationBatchRun[]>(verification + '/history', undefined, failure)
+
 export const fetchVerificationQueue = () => apiJson<VerificationQueue>(verification + '/status', undefined, failure)
 export const fetchProviderHealth = () =>
   apiJson<{ ai: ProviderHealth; transcription: ProviderHealth }>(verification + '/providers', undefined, failure)

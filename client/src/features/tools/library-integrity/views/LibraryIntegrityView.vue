@@ -15,7 +15,7 @@ import {
   getSimilarSeriesCandidates,
   startLibraryIntegrityScan,
 } from '@/features/tools/api/library-integrity'
-import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule } from '@/features/tools/api/ai-tools'
+import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule, fetchVerificationHistory } from '@/features/tools/api/ai-tools'
 import RequestAutomationPanel from '@/features/book-requests/components/RequestAutomationPanel.vue'
 import MetadataHealthPanel from '../components/MetadataHealthPanel.vue'
 import MissingResourcesView from '@/features/tools/missing-resources/views/MissingResourcesView.vue'
@@ -30,17 +30,19 @@ const healthLoading = ref(false)
 const healthCheckedAt = ref<string | null>(null)
 const healthQueue = ref<Awaited<ReturnType<typeof fetchVerificationQueue>> | null>(null)
 const healthProviders = ref<Awaited<ReturnType<typeof fetchProviderHealth>> | null>(null)
+const healthHistory = ref<Awaited<ReturnType<typeof fetchVerificationHistory>> | null>(null)
 const healthSchedule = ref<Awaited<ReturnType<typeof fetchVerificationSchedule>> | null>(null)
 async function refreshHealth(): Promise<void> {
   if (healthLoading.value) return
   healthLoading.value = true
   try {
-    const [queue, providers, schedule] = await Promise.allSettled([
-      fetchVerificationQueue(), fetchProviderHealth(), fetchVerificationSchedule(), refreshScanStatus(),
+    const [queue, providers, schedule, history] = await Promise.allSettled([
+      fetchVerificationQueue(), fetchProviderHealth(), fetchVerificationSchedule(), fetchVerificationHistory(), refreshScanStatus(),
     ])
     healthQueue.value = queue.status === 'fulfilled' ? queue.value : null
     healthProviders.value = providers.status === 'fulfilled' ? providers.value : null
     healthSchedule.value = schedule.status === 'fulfilled' ? schedule.value : null
+    healthHistory.value = history.status === 'fulfilled' ? history.value : null
     healthCheckedAt.value = new Date().toLocaleString()
   } finally {
     healthLoading.value = false
@@ -382,6 +384,22 @@ function openBookMerge(): void {
           </article>
         </div>
         <Button variant="outline" @click="router.push({ name: 'tools-library-integrity-content-verification' })">Open Content Verification</Button>
+        <section class="rounded-xl border border-border bg-card p-4 space-y-3">
+          <h3 class="font-semibold">Verification batch history</h3>
+          <p class="text-xs text-muted-foreground">Latest 50 recorded batches. Completed means the scheduler finished normally, not that every file passed. Empty batches may be recorded; interrupted processes may be absent.</p>
+          <p v-if="healthLoading" class="text-sm text-muted-foreground">Loading history…</p>
+          <p v-else-if="healthHistory === null" class="text-sm text-muted-foreground">History unavailable</p>
+          <p v-else-if="healthHistory.length === 0" class="text-sm text-muted-foreground">No batch executions recorded yet.</p>
+          <ol v-else class="max-h-96 overflow-y-auto divide-y divide-border">
+            <li v-for="(run, index) in healthHistory" :key="run.startedAt + ':' + index" class="flex flex-wrap justify-between gap-2 py-3 text-sm">
+              <div>
+                <p>{{ run.manual ? 'Manual batch' : 'Scheduled batch' }} · <span :class="run.status === 'failed' ? 'text-destructive' : ''">{{ run.status }}</span></p>
+                <p class="text-xs text-muted-foreground">{{ new Date(run.startedAt).toLocaleString() }} – {{ new Date(run.finishedAt).toLocaleString() }}</p>
+              </div>
+              <span class="text-xs text-muted-foreground">{{ Math.max(0, (Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000).toFixed(1) }}s</span>
+            </li>
+          </ol>
+        </section>
         <RequestAutomationPanel v-if="hasPermission('manage_book_requests')" read-only />
       </section>
       <MissingResourcesView v-else embedded />
