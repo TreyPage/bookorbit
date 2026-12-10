@@ -15,6 +15,7 @@ import {
   getSimilarSeriesCandidates,
   startLibraryIntegrityScan,
 } from '@/features/tools/api/library-integrity'
+import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule } from '@/features/tools/api/ai-tools'
 import MetadataHealthPanel from '../components/MetadataHealthPanel.vue'
 import MissingResourcesView from '@/features/tools/missing-resources/views/MissingResourcesView.vue'
 
@@ -23,7 +24,31 @@ import { usePermissions } from '@/features/auth/composables/usePermissions'
 
 const router = useRouter()
 const { hasPermission } = usePermissions()
-const activeTool = ref<'metadata' | 'missing' | null>(null)
+const activeTool = ref<'metadata' | 'missing' | 'health' | null>(null)
+const healthLoading = ref(false)
+const healthCheckedAt = ref<string | null>(null)
+const healthQueue = ref<Awaited<ReturnType<typeof fetchVerificationQueue>> | null>(null)
+const healthProviders = ref<Awaited<ReturnType<typeof fetchProviderHealth>> | null>(null)
+const healthSchedule = ref<Awaited<ReturnType<typeof fetchVerificationSchedule>> | null>(null)
+async function refreshHealth(): Promise<void> {
+  if (healthLoading.value) return
+  healthLoading.value = true
+  try {
+    const [queue, providers, schedule] = await Promise.allSettled([
+      fetchVerificationQueue(), fetchProviderHealth(), fetchVerificationSchedule(), refreshScanStatus(),
+    ])
+    healthQueue.value = queue.status === 'fulfilled' ? queue.value : null
+    healthProviders.value = providers.status === 'fulfilled' ? providers.value : null
+    healthSchedule.value = schedule.status === 'fulfilled' ? schedule.value : null
+    healthCheckedAt.value = new Date().toLocaleString()
+  } finally {
+    healthLoading.value = false
+  }
+}
+function openHealth(): void {
+  activeTool.value = 'health'
+  void refreshHealth()
+}
 const { t } = useI18n()
 const scanStatus = ref<LibraryIntegrityScanStatus | null>(null)
 const scanLoading = ref(false)
@@ -312,6 +337,51 @@ function openBookMerge(): void {
     <template v-if="activeTool">
       <Button variant="outline" size="sm" class="self-start" @click="activeTool = null">Back to Library Integrity</Button>
       <MetadataHealthPanel v-if="activeTool === 'metadata'" />
+      <section v-else-if="activeTool === 'health'" class="space-y-4" aria-live="polite">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-semibold">System Health</h2>
+            <p class="text-sm text-muted-foreground">Read-only status snapshot. Last checked: {{ healthCheckedAt ?? 'Not yet checked' }}</p>
+          </div>
+          <Button variant="outline" :disabled="healthLoading" @click="refreshHealth">{{ healthLoading ? 'Checking…' : 'Refresh' }}</Button>
+        </div>
+        <div class="grid gap-4 md:grid-cols-2">
+          <article class="rounded-xl border border-border bg-card p-4 space-y-2">
+            <h3 class="font-semibold">AI provider connectivity</h3>
+            <p class="text-xs text-muted-foreground">Connectivity checks do not establish successful inference or transcription.</p>
+            <template v-if="healthProviders">
+              <div v-for="(provider, name) in healthProviders" :key="name" class="text-sm">
+                {{ name === 'ai' ? 'Identity model' : 'Transcription' }}:
+                {{ !provider.configured ? 'Not configured' : provider.healthy === true ? 'Reachable' : provider.healthy === false ? 'Unreachable' : 'Unknown' }}
+              </div>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">Status unavailable</p>
+          </article>
+          <article class="rounded-xl border border-border bg-card p-4 space-y-2">
+            <h3 class="font-semibold">Verification queue</h3>
+            <template v-if="healthQueue">
+              <p class="text-sm">{{ healthQueue.paused ? 'Paused' : healthQueue.status }}</p>
+              <p class="text-sm">Queued: {{ healthQueue.queued }} · Processing: {{ healthQueue.processing }} · Pending: {{ healthQueue.pending }}</p>
+              <p class="text-sm">Processed: {{ healthQueue.processed }} · Errors: {{ healthQueue.errors }}</p>
+              <p v-if="healthQueue.lastError" class="text-sm text-destructive">A previous error was recorded. Open Content Verification for details.</p>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">Status unavailable</p>
+          </article>
+          <article class="rounded-xl border border-border bg-card p-4 space-y-2">
+            <h3 class="font-semibold">Verification schedule</h3>
+            <template v-if="healthSchedule">
+              <p class="text-sm">{{ healthSchedule.enabled ? 'Enabled' : 'Disabled' }}</p>
+              <p class="text-sm">{{ healthSchedule.startTime }} – {{ healthSchedule.endTime }} · Batch size {{ healthSchedule.batchSize }}</p>
+            </template>
+            <p v-else class="text-sm text-muted-foreground">Status unavailable</p>
+          </article>
+          <article class="rounded-xl border border-border bg-card p-4 space-y-2">
+            <h3 class="font-semibold">Library integrity scan</h3>
+            <p class="text-sm">{{ scanError || !scanStatus ? 'Status unavailable' : scanStatus.status }}</p>
+          </article>
+        </div>
+        <Button variant="outline" @click="router.push({ name: 'tools-library-integrity-content-verification' })">Open Content Verification</Button>
+      </section>
       <MissingResourcesView v-else embedded />
     </template>
     <template v-else>
@@ -582,6 +652,14 @@ function openBookMerge(): void {
     </section>
 
     <section class="grid gap-4 md:grid-cols-2" :aria-label="t('tools.libraryIntegrity.checksLabel')">
+      <article v-if="hasPermission('manage_libraries') || hasPermission('manage_app_settings')" class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <ShieldCheck class="size-5" aria-hidden="true" />
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold">System Health</h2>
+          <p class="text-sm text-muted-foreground">Inspect provider connectivity, verification queues, schedules and library scan status.</p>
+        </div>
+        <Button class="mt-auto self-start" variant="outline" size="sm" @click="openHealth">{{ t('tools.libraryIntegrity.openCheck') }} <ArrowRight class="size-4" aria-hidden="true" /></Button>
+      </article>
       <article v-if="hasPermission('library_edit_metadata')" class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
           <Files class="size-5" aria-hidden="true" />
