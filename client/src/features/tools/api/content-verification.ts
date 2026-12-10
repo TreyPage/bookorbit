@@ -183,6 +183,11 @@ export async function reviewBookFileContent(
 export interface ContentVerificationJobStatus {
   status: 'idle' | 'running' | 'waiting_for_provider'
   processed: number
+  queued: number
+  processing: number
+  pending: number
+  paused: boolean
+  total: number
   matches: number
   mismatches: number
   inconclusive: number
