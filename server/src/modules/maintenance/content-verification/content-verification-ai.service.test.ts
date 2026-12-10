@@ -232,6 +232,23 @@ describe('ContentVerificationAiService', () => {
       evidence: [{ label: 'opening', text: evidence }] })).resolves.toMatchObject({ status: 'match' });
   });
   it.each([
+    ['halftitle.xhtml', '11/22/63', 'copyright.xhtml', 'Copyright © 2011 Stephen King. All rights reserved.', 'match'],
+    ['halftitle.xhtml', '11/22/63', 'chapter.xhtml', 'Stephen King', 'inconclusive'],
+    ['halftitle.xhtml', 'Other books include 11/22/63', 'copyright.xhtml', 'Copyright Stephen King', 'inconclusive'],
+    ['halftitle.xhtml', '11/22/64', 'copyright.xhtml', 'Copyright Stephen King', 'inconclusive'],
+    ['halftitle.xhtml', 'Eleven Twenty-Two Sixty-Three', 'copyright.xhtml', 'Copyright Stephen King', 'match'],
+  ])('links front matter %s %s and %s', async (titleLabel, titleText, authorLabel, authorText, status) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      status: 'match', detectedTitle: '11/22/63', detectedAuthor: 'Stephen King',
+      confidence: 0.95, evidence: 'Stephen King', explanation: 'Extracted identity',
+    }) } }] })));
+    await expect(service.compare({
+      expectedTitle: '11/22/63', expectedAuthors: ['Stephen King'], source: 'ebook',
+      evidence: [{ label: titleLabel, text: titleText }, { label: authorLabel, text: authorText }],
+    })).resolves.toMatchObject({ status });
+  });
+
+  it.each([
     ['11/22/63 by Stephen King', 'match'],
     ['Other books include 11/22/63', 'inconclusive'],
     ['Unrelated text', 'inconclusive'],
