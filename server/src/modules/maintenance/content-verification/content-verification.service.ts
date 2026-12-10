@@ -692,7 +692,7 @@ export class ContentVerificationService {
         text: document.text,
       }));
       if (evidence.length === 0) throw new BadRequestException('No readable XHTML content was found in this EPUB');
-      const comparison = await this.ai.compare({ expectedTitle: title, expectedAuthors: input.authors, source: 'ebook', evidence });
+      const comparison = await this.compareEpubEvidence(file.path, title, input.authors, evidence);
       results.push({ ...comparison, status: this.finalStatus(comparison), source: 'ebook' as const, evidence, models: [] as string[] });
     }
     if (audio.length > 0) {
@@ -753,6 +753,25 @@ export class ContentVerificationService {
 
   private finalStatus(comparison: { status: 'match' | 'mismatch' | 'inconclusive'; confidence: number; detectedTitle: string | null }) {
     return comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? ('inconclusive' as const) : comparison.status;
+  }
+
+  private async compareEpubEvidence(path: string, title: string, authors: string[], evidence: Array<{ label: string; text: string }>, force = false) {
+    const first = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'ebook', evidence, force });
+    if (this.finalStatus(first) !== 'inconclusive') return first;
+    const expanded = await this.logIntegrity('epub', () => extractEpubContentEvidence(path, {
+      expanded: true,
+      excludePaths: evidence.map((item) => item.label.replace(/^Likely title page: /, '')),
+    }));
+    const additional = expanded.documents.map((document) => ({
+      label: document.likelyTitlePage ? `Likely title page: ${document.path}` : document.path,
+      text: document.text,
+    })).filter((item) => !evidence.some((old) => old.text === item.text));
+    if (!additional.length || expanded.integrityIssues?.length) return first;
+    // Retain original front matter and reserve room for new excerpts.
+    const retryEvidence = [...evidence.slice(0, 3), ...additional.slice(0, 5)];
+    const retry = await this.ai.compare({ expectedTitle: title, expectedAuthors: authors, source: 'ebook', evidence: retryEvidence, force });
+    evidence.splice(0, evidence.length, ...retryEvidence);
+    return retry;
   }
 
   private async verifyAudioParts(title: string, authors: string[], parts: Array<{ path: string; label: string }>, force = false) {
@@ -897,13 +916,7 @@ export class ContentVerificationService {
           explanation: 'File structural integrity check failed.',
         }
       : (audioComparison ??
-        (await this.ai.compare({
-          expectedTitle: title,
-          expectedAuthors: file.authors,
-          source,
-          evidence,
-          force,
-        })));
+        (await this.compareEpubEvidence(file.absolutePath, title, file.authors, evidence, force)));
     const aiModel = this.config.get<string>('contentVerification.aiModel') || 'qwen3.5:4b';
     const identityStatus = comparison.confidence < MIN_VERIFICATION_CONFIDENCE || !comparison.detectedTitle ? 'inconclusive' : comparison.status;
     const status = integrityFailure ? 'mismatch' : identityStatus;
