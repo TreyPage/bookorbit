@@ -168,7 +168,13 @@ function outcomeFor(request: BookRequestItem) {
 /** Per row rather than computed: the list renders hundreds and each one asks about its own request. */
 
 function failureFor(request: BookRequestItem): string | null {
-  return requestFailureText(request, (key, named) => t(key, named))
+  const reason = requestFailureText(request, (key, named) => t(key, named))
+  if (request.status !== 'approved' || !request.research) return reason
+  const research = request.research
+  const hint = t(`bookRequests.research.${research.state}`, {
+    time: research.eligibleAt ? formatRelativeFromNow(new Date(research.eligibleAt)) : '',
+  })
+  return reason ? `${reason} · ${hint}` : hint
 }
 
 /** Whether the reason describes something that went wrong, as opposed to something to do next. */
