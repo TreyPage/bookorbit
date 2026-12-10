@@ -319,7 +319,7 @@ export class ContentVerificationRepository {
     ), '[]'::jsonb))`;
   }
 
-  async enqueueJobs(fileIds: number[]): Promise<void> {
+  async enqueueJobs(fileIds: number[], retryTerminal = false): Promise<void> {
     if (fileIds.length === 0) return;
     await this.db.execute(sql`
       insert into content_verification_jobs (file_id, identity)
@@ -330,7 +330,7 @@ export class ContentVerificationRepository {
       on conflict (file_id) do update set identity = excluded.identity, status = 'queued',
         attempts = 0, available_at = now(), updated_at = now(), last_error = null, claim_token = null
       where content_verification_jobs.status not in ('queued', 'processing')
-        and (content_verification_jobs.identity is distinct from excluded.identity or content_verification_jobs.status in ('match', 'mismatch', 'inconclusive'))
+        and (${retryTerminal} or content_verification_jobs.identity is distinct from excluded.identity or content_verification_jobs.status in ('match', 'mismatch', 'inconclusive'))
     `);
   }
 
