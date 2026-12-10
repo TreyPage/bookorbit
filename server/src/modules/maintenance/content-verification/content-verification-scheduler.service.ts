@@ -135,6 +135,11 @@ export class ContentVerificationSchedulerService {
     }
   }
 
+  async queueAll(): Promise<ContentVerificationJobStatus> {
+    await this.repository.enqueueAllVerificationJobs(this.transcription.isConfigured());
+    return this.getStatus();
+  }
+
   async startBatch(): Promise<ContentVerificationJobStatus> {
     if (!this.running)
       void this.runBatch(true).catch((error: unknown) => {
