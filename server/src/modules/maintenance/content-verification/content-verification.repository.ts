@@ -568,6 +568,13 @@ export class ContentVerificationRepository {
     return result ?? null;
   }
 
+  async recordVerificationAttempt(fileId: number, snapshot: Record<string, unknown>): Promise<void> {
+    await this.db.execute(sql`
+      insert into book_content_verification_history (book_file_id, snapshot)
+      values (${fileId}, ${JSON.stringify(snapshot)}::jsonb)
+    `);
+  }
+
   async saveResult(input: typeof bookContentVerifications.$inferInsert) {
     const [result] = await this.db
       .insert(bookContentVerifications)
