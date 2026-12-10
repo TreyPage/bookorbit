@@ -114,6 +114,28 @@ function makeService(
 }
 
 describe('IndexerSearchService', () => {
+  it('skips a throttled source across requests until cooldown expires while other sources continue', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    const now = Date.now();
+    clock.mockReturnValue(now);
+    try {
+      const throttled = { search: vi.fn().mockRejectedValueOnce(new IndexerSearchException('throttled', 'Rate limited')).mockResolvedValue([release()]) };
+      const healthy = { search: vi.fn().mockResolvedValue([release({ indexerId: 2 })]) };
+      const { service, indexers } = makeService([indexer(), indexer({ id: 2, adapterType: pluginType('healthy') })], { torznab: throttled, healthy });
+      await service.search(request());
+      const second = await service.search(request({ id: 8 }), { refresh: true });
+      expect(throttled.search).toHaveBeenCalledTimes(1);
+      expect(healthy.search).toHaveBeenCalledTimes(2);
+      expect(second.indexers[0]).toMatchObject({ ok: false, failure: 'throttled', error: expect.stringContaining('cooling down') });
+      expect(indexers.recordSearchOutcomes).toHaveBeenLastCalledWith([expect.objectContaining({ indexerId: 2, ok: true })]);
+      clock.mockReturnValue(now + 15 * 60_000 + 1);
+      await service.search(request({ id: 9 }));
+      expect(throttled.search).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('keeps books and comic archives in the same non-audio search without returning audiobooks', async () => {
     const adapter = {
       mediaKinds: ['ebook', 'audiobook'],
