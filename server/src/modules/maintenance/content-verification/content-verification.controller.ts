@@ -31,6 +31,12 @@ export class ContentVerificationController {
     return this.scheduler.getRunHistory();
   }
 
+  @Post('background/providers/test-identity')
+  @RequirePermission(Permission.ManageLibraries)
+  testIdentityProvider() {
+    return this.service.testIdentityProvider();
+  }
+
   @Get('background/providers')
   @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getProviders() {
