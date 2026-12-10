@@ -109,7 +109,7 @@ export class IndexerSearchService {
     for (const [id, until] of this.throttleUntil) {
       if (until <= started) this.throttleUntil.delete(id);
     }
-    const outcomes = await this.searchAll(searchable, query, scoringRequest.authors);
+    const outcomes = await this.searchAll(searchable, query, scoringRequest.authors, seriesSearchTitle(scoringRequest));
 
     const candidates = new Map<string, ReleaseCandidate>();
     const statuses: IndexerSearchStatus[] = [];
@@ -327,7 +327,7 @@ export class IndexerSearchService {
     return !config.isbnSearchDisabled && this.registry.find(config.adapterType)?.supportsIsbnSearch === true;
   }
 
-  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery, authors: readonly string[]): Promise<SearchOutcome[]> {
+  private async searchAll(configs: ResolvedIndexerConfig[], query: ReleaseQuery, authors: readonly string[], seriesTitle: string | null): Promise<SearchOutcome[]> {
     const outcomes: SearchOutcome[] = [];
     const queue = [...configs];
     const managerDeadlines = new Map<number, number>();
@@ -340,7 +340,7 @@ export class IndexerSearchService {
 
     const worker = async (): Promise<void> => {
       for (let config = queue.shift(); config !== undefined; config = queue.shift()) {
-        outcomes.push(await this.searchOne(config, query, authors, config.managerId == null ? undefined : managerDeadlines.get(config.managerId)));
+        outcomes.push(await this.searchOne(config, query, authors, seriesTitle, config.managerId == null ? undefined : managerDeadlines.get(config.managerId)));
       }
     };
 
@@ -370,7 +370,7 @@ export class IndexerSearchService {
           return { config, releases: [], failure: 'throttled', cooldownSkipped: true,
             error: `${config.name} is cooling down after throttling until ${new Date(until).toISOString()}` };
         }
-        const outcome = await this.searchResolved(await this.indexers.resolveConfig(config.id), query, authors, managerDeadlineAt);
+        const outcome = await this.searchResolved(await this.indexers.resolveConfig(config.id), query, authors, seriesTitle, managerDeadlineAt);
         if (outcome.failure === 'throttled') {
           this.throttleUntil.set(config.id, Date.now() + THROTTLE_COOLDOWN_MS);
         } else {
@@ -455,6 +455,15 @@ export class IndexerSearchService {
           () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
         );
       }
+      if (releases.length === 0 && indexerQuery.kind === 'titleAuthor' && seriesTitle && query.author?.trim() && !deadline.aborted) {
+        const seriesQuery = { ...indexerScopedQuery, title: seriesTitle, author: query.author };
+        indexerQuery = { kind: 'titleAuthor', value: buildSearchText(seriesQuery) };
+        releases = await withDeadline(
+          adapter.search(seriesQuery, config, deadline),
+          deadline,
+          () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
+        );
+      }
       if (releases.length === 0 && config.autoExpandCategories && config.categories[query.mediaKind].length > 0) {
         releases = await withDeadline(
           adapter.search(
@@ -521,6 +530,14 @@ function sameRelease(candidate: ReleaseCandidate, stale: ReleaseCandidate): bool
   const staleHash = stale.infoHash?.toLowerCase();
   if (candidateHash && staleHash) return candidateHash === staleHash;
   return candidate.guid === stale.guid;
+}
+
+function seriesSearchTitle(request: ScoringRequest): string | null {
+  const name = request.seriesName?.trim();
+  const index = request.seriesIndex;
+  if (!name || index == null || !Number.isSafeInteger(index) || index < 0) return null;
+  const title = `${name} ${index}`;
+  return title.toLowerCase() === request.title.trim().toLowerCase() ? null : title;
 }
 
 function toQuery(request: ScoringRequest): ReleaseQuery {
