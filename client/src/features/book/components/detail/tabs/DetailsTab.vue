@@ -15,6 +15,7 @@ import {
   MoreVertical,
   Pencil,
   RotateCcw,
+  ShieldCheck,
   Send,
   Star,
   StickyNote,
@@ -52,6 +53,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { api } from '@/lib/api'
+import { verifyBookFileContent } from '@/features/tools/api/content-verification'
 import { clearReadingProgress, fetchBookProgress } from '@/lib/reading-progress'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
@@ -285,6 +287,43 @@ const canViewKobo = computed(() => hasPermission('kobo_sync'))
 const canViewKoreader = computed(() => hasPermission('koreader_sync'))
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
 const canManageReadingState = computed(() => hasPermission('library_edit_metadata'))
+const verificationFiles = computed(() => props.book.files.filter((file) =>
+  ['epub', 'm4b', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'opus', 'wav'].includes(file.format?.toLowerCase() ?? ''),
+))
+const verificationOpen = ref(false)
+const verificationBusy = ref(false)
+const verificationResults = ref<Array<{ fileId: number; format: string; message: string }>>([])
+async function verifySelectedFiles(fileIds: number[]) {
+  if (verificationBusy.value) return
+  const bookId = props.book.id
+  const files = verificationFiles.value.filter((file) => fileIds.includes(file.id))
+  verificationBusy.value = true
+  verificationResults.value = []
+  try {
+    for (const file of files) {
+      if (props.book.id !== bookId) break
+      let message: string
+      try {
+        const result = await verifyBookFileContent(file.id)
+        message = [result.status, result.detectedTitle, result.detectedAuthor, result.explanation].filter(Boolean).join(' · ')
+      } catch {
+        message = 'Verification request failed. Check Content Verification for the latest result before retrying.'
+      }
+      if (props.book.id === bookId) verificationResults.value.push({ fileId: file.id, format: file.format ?? '', message })
+    }
+  } finally {
+    verificationBusy.value = false
+  }
+}
+watch(() => props.book.id, () => {
+  verificationOpen.value = false
+  verificationResults.value = []
+})
+function openContentVerification() {
+  moreMenuOpen.value = false
+  mobileMoreMenuOpen.value = false
+  verificationOpen.value = true
+}
 const resetReadingStateBookId = computed(() => props.book.id)
 const {
   open: resetReadingStateDialogOpen,
@@ -1521,6 +1560,14 @@ watch(
                   Reset reading state
                 </button>
                 <button
+                  v-if="canEditMetadata && hasPermission('library_download') && verificationFiles.length"
+                  class="flex w-full items-center gap-2 px-2 py-1.5 rounded-xs text-sm hover:bg-muted transition-colors"
+                  @click="openContentVerification"
+                >
+                  <ShieldCheck class="size-3.5" />
+                  Verify content
+                </button>
+                <button
                   v-if="canEditMetadata"
                   class="flex w-full items-center gap-2 px-2 py-1.5 rounded-xs text-sm hover:bg-muted transition-colors"
                   @click="handleMoveFromMenu"
@@ -2295,6 +2342,25 @@ watch(
     @update:open="handleMoveOpenChange"
     @moved="handleBookMoved"
   />
+
+  <div v-if="verificationOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <section role="dialog" aria-modal="true" aria-label="Verify content" class="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-lg border bg-card p-5 space-y-3">
+      <h2 class="font-semibold">Verify content</h2>
+      <p class="text-sm text-muted-foreground">{{ book.title }}</p>
+      <p class="text-sm">Select a file to inspect its actual content. Verification may take several minutes.</p>
+      <div v-for="file in verificationFiles" :key="file.id" class="flex items-center justify-between gap-2">
+        <span class="text-sm">{{ file.format?.toUpperCase() }} · {{ file.id }}</span>
+        <button class="rounded border px-3 py-1 text-sm disabled:opacity-50" :disabled="verificationBusy" @click="verifySelectedFiles([file.id])">Verify</button>
+      </div>
+      <p v-if="verificationBusy" role="status" class="text-sm">Verifying content…</p>
+      <ul aria-live="polite" class="space-y-2 text-sm">
+        <li v-for="result in verificationResults" :key="result.fileId">{{ result.format.toUpperCase() }} · {{ result.message }}</li>
+      </ul>
+      <div class="flex justify-end gap-2">
+        <button class="rounded border px-3 py-1 text-sm" @click="verificationOpen = false">Close</button>
+      </div>
+    </section>
+  </div>
 
   <ResetReadingStateDialog
     :open="resetReadingStateDialogOpen"
