@@ -19,8 +19,10 @@ import MetadataHealthPanel from '../components/MetadataHealthPanel.vue'
 import MissingResourcesView from '@/features/tools/missing-resources/views/MissingResourcesView.vue'
 
 import { Button } from '@/components/ui/button'
+import { usePermissions } from '@/features/auth/composables/usePermissions'
 
 const router = useRouter()
+const { hasPermission } = usePermissions()
 const activeTool = ref<'metadata' | 'missing' | null>(null)
 const { t } = useI18n()
 const scanStatus = ref<LibraryIntegrityScanStatus | null>(null)
@@ -580,6 +582,19 @@ function openBookMerge(): void {
     </section>
 
     <section class="grid gap-4 md:grid-cols-2" :aria-label="t('tools.libraryIntegrity.checksLabel')">
+      <article v-if="hasPermission('library_edit_metadata')" class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
+          <Files class="size-5" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold text-foreground">{{ t('tools.header.chapterHealth') }}</h2>
+          <p class="text-sm text-muted-foreground">Inspect and improve audiobook chapter information.</p>
+        </div>
+        <Button class="mt-auto self-start" variant="outline" size="sm" @click="router.push({ name: 'tools-chapter-health' })">
+          {{ t('tools.libraryIntegrity.openCheck') }}
+          <ArrowRight class="size-4" aria-hidden="true" />
+        </Button>
+      </article>
       <article class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
           <ShieldCheck class="size-5" aria-hidden="true" />
