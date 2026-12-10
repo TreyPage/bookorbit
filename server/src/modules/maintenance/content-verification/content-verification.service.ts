@@ -115,7 +115,7 @@ export class ContentVerificationService {
     return this.verifyFile(user, fileId, false);
   }
 
-  async list(user: RequestUser, page = 1, pageSize = 50, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all') {
+  async list(user: RequestUser, page = 1, pageSize = 50, filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' | 'verified' | 'unverified' | 'history' = 'all') {
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
     const result = await this.repository.listCandidates(
       libraryIds,
