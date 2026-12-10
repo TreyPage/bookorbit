@@ -114,6 +114,22 @@ function makeService(
 }
 
 describe('IndexerSearchService', () => {
+  it('tries numbered series with author after empty title searches', async () => {
+    const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([release()]);
+    const { service } = makeService([indexer()], { torznab: { search } });
+    const result = await service.search(request({ seriesName: 'Dune Chronicles', seriesIndex: 1 }));
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(search).toHaveBeenNthCalledWith(3, expect.objectContaining({ title: 'Dune Chronicles 1', author: 'Frank Herbert' }), expect.anything(), expect.any(AbortSignal));
+    expect(result.releases).toHaveLength(1);
+  });
+
+  it('does not search an unnumbered series', async () => {
+    const search = vi.fn().mockResolvedValue([]);
+    const { service } = makeService([indexer()], { torznab: { search } });
+    await service.search(request({ seriesName: 'Dune Chronicles', seriesIndex: null }));
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
   it('tries one distinct credited coauthor after empty primary searches', async () => {
     const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([release()]);
     const { service } = makeService([indexer()], { torznab: { search } });
