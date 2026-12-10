@@ -288,7 +288,10 @@ export class IndexerConfigService {
       seedRatioGoal: row.seedRatioGoal,
       seedTimeMinutes: row.seedTimeMinutes,
       categories: this.resolveCategories(row),
-      disabledMediaKinds: normalizeDisabledMediaKinds(row.disabledMediaKinds),
+      disabledMediaKinds: normalizeDisabledMediaKinds([
+        ...(row.disabledMediaKinds ?? []),
+        ...(managed && row.managerMetadata?.bookCategories?.length === 0 ? ['ebook', 'audiobook'] : []),
+      ]),
       isbnSearchDisabled: row.isbnSearchDisabled,
       settings: row.settings ?? null,
       networkProfile: manager?.networkProfile ?? row.networkProfile ?? null,

@@ -66,6 +66,17 @@ describe('ProwlarrClient', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual(expect.objectContaining({ 'X-Api-Key': 'secret-key' }));
   });
 
+  it('distinguishes advertised non-book sources from unknown capabilities', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([
+      { id: 1, name: 'TV', protocol: 'torrent', enable: true, capabilities: { categories: [{ id: 5000 }] } },
+      { id: 2, name: 'Books', protocol: 'torrent', enable: true, capabilities: { categories: [{ id: 7000, subCategories: [{ id: 7020 }] }, { id: 3030 }] } },
+      { id: 3, name: 'Unknown', protocol: 'torrent', enable: true },
+      { id: 4, name: 'Malformed', protocol: 'torrent', enable: true, capabilities: { categories: [{ name: 'Unknown' }] } },
+    ])));
+    const rows = await new ProwlarrClient().indexers(connection);
+    expect(rows.map(row => row.bookCategories)).toEqual([[], [7000, 7020, 3030], undefined, undefined]);
+  });
+
   it('drops a seed time the column could never hold rather than losing the whole synchronization', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(

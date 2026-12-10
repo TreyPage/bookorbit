@@ -26,6 +26,7 @@ export interface ProwlarrIndexer {
   protocol: 'torrent' | 'usenet';
   enabled: boolean;
   priority: number | null;
+  bookCategories?: number[];
   seedRatioGoal: number | null;
   seedTimeMinutes: number | null;
 }
@@ -51,7 +52,9 @@ export class ProwlarrClient {
       const protocol = typeof value.protocol === 'string' ? value.protocol.toLowerCase() : '';
       if (id === null || id <= 0 || !name || (protocol !== 'torrent' && protocol !== 'usenet')) continue;
       const fields = Array.isArray(value.fields) ? value.fields : [];
+      const bookCategories = advertisedBookCategories(value.capabilities);
       rows.push({
+        ...(bookCategories === undefined ? {} : { bookCategories }),
         id,
         name,
         implementation: boundedText(value.implementation ?? value.implementationName ?? value.definitionName),
@@ -117,6 +120,27 @@ export class ProwlarrClient {
       throw new BadGatewayException(`Could not reach Prowlarr: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+}
+
+// Unknown or malformed capabilities must not exclude a source.
+function advertisedBookCategories(value: unknown): number[] | undefined {
+  if (!isRecord(value) || !Array.isArray(value.categories) || !value.categories.length) return undefined;
+  const ids: number[] = [];
+  for (const category of value.categories) {
+    if (!isRecord(category)) return undefined;
+    const id = finiteInteger(category.id);
+    if (id === null || id <= 0) return undefined;
+    ids.push(id);
+    if (Array.isArray(category.subCategories)) {
+      for (const child of category.subCategories) {
+        if (!isRecord(child)) return undefined;
+        const childId = finiteInteger(child.id);
+        if (childId === null || childId <= 0) return undefined;
+        ids.push(childId);
+      }
+    }
+  }
+  return [...new Set(ids.filter(id => id === 3030 || (id >= 7000 && id < 8000)))];
 }
 
 function endpoint(base: URL, path: string): URL {
