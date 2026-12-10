@@ -3,8 +3,8 @@ import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class ListContentVerificationDto {
   @IsOptional()
-  @IsIn(['all', 'needs_review', 'reviewed', 'mismatch'])
-  filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all';
+  @IsIn(['all', 'needs_review', 'reviewed', 'mismatch', 'verified', 'unverified', 'history'])
+  filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' | 'verified' | 'unverified' | 'history' = 'all';
 
   @IsOptional()
   @Transform(({ value }) => Number(value))

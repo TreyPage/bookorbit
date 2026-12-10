@@ -35,6 +35,11 @@ const historyFileId = ref<number | null>(null)
 const history = ref<VerificationHistoryRecord[]>([])
 const historyBusy = ref(false)
 async function openHistory(fileId: number) {
+  if (historyFileId.value === fileId) {
+    historyFileId.value = null
+    history.value = []
+    return
+  }
   historyBusy.value = true
   historyFileId.value = fileId
   history.value = []
@@ -315,6 +320,7 @@ function reviewStatusLabel(item: ContentVerificationEntry): string | null {
 }
 
 function statusLabel(item: ContentVerificationEntry): string {
+  if (!item.stale && item.reviewStatus === 'false_positive') return 'Confirmed correct'
   if (item.stale) return t('tools.libraryIntegrity.contentVerification.stale')
   if (!item.status) return t('tools.libraryIntegrity.contentVerification.notChecked')
   return t(`tools.libraryIntegrity.contentVerification.status.${item.status}`)
@@ -322,6 +328,8 @@ function statusLabel(item: ContentVerificationEntry): string {
 
 function onFilterChange(): void {
   page.value = 1
+  historyFileId.value = null
+  history.value = []
   void load()
 }
 
@@ -379,6 +387,9 @@ onUnmounted(() => {
           <option value="needs_review">{{ t('tools.libraryIntegrity.contentVerification.review.filters.needsReview') }}</option>
           <option value="mismatch">{{ t('tools.libraryIntegrity.contentVerification.review.filters.mismatches') }}</option>
           <option value="reviewed">{{ t('tools.libraryIntegrity.contentVerification.review.filters.reviewed') }}</option>
+          <option value="verified">Verified</option>
+          <option value="unverified">Not yet verified</option>
+          <option value="history">Verification history</option>
           <option value="all">{{ t('tools.libraryIntegrity.contentVerification.review.filters.all') }}</option>
         </select>
         <Button
@@ -461,7 +472,7 @@ onUnmounted(() => {
             {{ t('tools.libraryIntegrity.contentVerification.detected') }}: {{ item.detectedTitle }}
             <span v-if="item.detectedAuthor"> — {{ item.detectedAuthor }}</span>
           </p>
-          <p v-if="item.explanation && (item.status === 'mismatch' || item.status === 'inconclusive')" class="text-xs text-muted-foreground">
+          <p v-if="item.explanation" class="text-xs text-muted-foreground">
             {{ item.explanation }}
           </p>
           <p v-if="reviewStatusLabel(item)" class="text-xs font-medium text-muted-foreground">
@@ -475,7 +486,7 @@ onUnmounted(() => {
             <p v-if="historyBusy">{{ t('tools.ai.loading') }}</p>
             <p v-else-if="!history.length">{{ t('tools.ai.empty') }}</p>
             <p v-for="(record, index) in history" :key="index">
-              {{ record.recordedAt }} · {{ record.snapshot.status }} · {{ record.snapshot.explanation }}
+              {{ record.recordedAt }} · {{ record.snapshot.status || 'Review or audit event' }}<span v-if="record.snapshot.explanation"> · {{ record.snapshot.explanation }}</span>
             </p>
           </div>
           <details v-if="item.evidence?.length" class="pt-1 text-xs">

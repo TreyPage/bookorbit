@@ -235,7 +235,7 @@ export class ContentVerificationRepository {
     libraryIds: number[],
     offset: number,
     limit: number,
-    filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' = 'all',
+    filter: 'all' | 'needs_review' | 'reviewed' | 'mismatch' | 'verified' | 'unverified' | 'history' = 'all',
     filters?: ContentFilterRules,
   ) {
     if (libraryIds.length === 0) return { items: [], total: 0 };
@@ -258,7 +258,18 @@ export class ContentVerificationRepository {
           ? inArray(bookContentVerifications.reviewStatus, ['confirmed_mismatch', 'false_positive'] as const)
           : filter === 'mismatch'
             ? eq(bookContentVerifications.status, 'mismatch')
-            : undefined,
+            : filter === 'verified'
+              ? and(
+                  or(eq(bookContentVerifications.status, 'match'), eq(bookContentVerifications.reviewStatus, 'false_positive')),
+                  sql`${bookContentVerifications.reviewStatus} is distinct from 'needs_recheck'`,
+                  sql`${bookContentVerifications.reviewStatus} is distinct from 'confirmed_mismatch'`,
+                  sql`not ${this.staleIdentity()}`,
+                )
+              : filter === 'unverified'
+                ? isNull(bookContentVerifications.id)
+                : filter === 'history'
+                  ? isNotNull(bookContentVerifications.id)
+                  : undefined,
     )!;
 
     const [countRow] = await this.db
