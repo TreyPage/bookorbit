@@ -23,7 +23,11 @@ export function requestFailureText(
   request: Pick<BookRequestItem, 'statusReason' | 'failureCode' | 'failureMeta'>,
   t: (key: string, named: Record<string, unknown>) => string,
 ): string | null {
-  if (request.failureCode) return t(`bookRequests.handback.${request.failureCode}`, request.failureMeta ?? {})
+  if (request.failureCode) {
+    const key = `bookRequests.handback.${request.failureCode}`
+    const translated = t(key, request.failureMeta ?? {})
+    return translated === key ? request.statusReason : translated
+  }
   return request.statusReason
 }
 
@@ -63,6 +67,8 @@ export function requestOutcome(
       return { kind: 'settled', key: 'rejected', params: { time: settled } }
     case 'cancelled':
       return { kind: 'settled', key: 'cancelled', params: { time: settled } }
+    case 'approved':
+      return { kind: 'waiting', key: 'awaitingRelease' }
     case 'pending':
       return { kind: 'waiting', key: 'awaitingApproval' }
     case 'needs_review':
