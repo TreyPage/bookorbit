@@ -114,6 +114,14 @@ function makeService(
 }
 
 describe('IndexerSearchService', () => {
+  it('tries one distinct credited coauthor after empty primary searches', async () => {
+    const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([release()]);
+    const { service } = makeService([indexer()], { torznab: { search } });
+    await service.search(request({ authors: ['Frank Herbert', ' frank herbert ', 'Brian Herbert', 'Kevin Anderson'] }));
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(search).toHaveBeenNthCalledWith(3, expect.objectContaining({ title: 'Dune', author: 'Brian Herbert', isbn13: null }), expect.anything(), expect.any(AbortSignal));
+  });
+
   it('tries a shortened subtitle query only after the original text searches return nothing', async () => {
     const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([release()]);
     const { service } = makeService([indexer()], { torznab: { search } });
