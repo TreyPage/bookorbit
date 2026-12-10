@@ -16,6 +16,7 @@ describe('ContentVerificationSchedulerService', () => {
     const repo = {
       listPendingCandidates: vi.fn().mockResolvedValue([{ fileId: 7 }]),
       listVerificationFileIdsForBooks: vi.fn().mockResolvedValue([7]),
+      enqueueAllVerificationJobs: vi.fn().mockResolvedValue(undefined),
       enqueueJobs: vi.fn().mockResolvedValue(undefined),
       recoverJobs: vi.fn().mockResolvedValue(undefined),
       claimJob: vi.fn().mockResolvedValueOnce(job).mockResolvedValue(null),
@@ -44,6 +45,15 @@ describe('ContentVerificationSchedulerService', () => {
       job,
     };
   }
+
+  it('queues the entire eligible library without bypassing the maintenance window or pause', async () => {
+    const { service, repo, verification } = setup();
+    await service.pause();
+    const status = await service.queueAll();
+    expect(repo.enqueueAllVerificationJobs).toHaveBeenCalledWith(false);
+    expect(status.paused).toBe(true);
+    expect(verification.verifyFileForSystem).not.toHaveBeenCalled();
+  });
 
   it('persists import candidates without processing them', async () => {
     const { service, repo, verification } = setup();

@@ -43,6 +43,12 @@ export class ContentVerificationController {
     return this.scheduler.updateSchedule(body);
   }
 
+  @Post('background/queue-all')
+  @RequirePermission(Permission.ManageLibraries)
+  queueAll() {
+    return this.scheduler.queueAll();
+  }
+
   @Post('background/run')
   @RequirePermission(Permission.ManageLibraries)
   runBackgroundBatch() {
