@@ -15,7 +15,7 @@ import {
   getSimilarSeriesCandidates,
   startLibraryIntegrityScan,
 } from '@/features/tools/api/library-integrity'
-import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule, fetchVerificationHistory } from '@/features/tools/api/ai-tools'
+import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule, fetchVerificationHistory, testVerificationProvider } from '@/features/tools/api/ai-tools'
 import RequestAutomationPanel from '@/features/book-requests/components/RequestAutomationPanel.vue'
 import MetadataHealthPanel from '../components/MetadataHealthPanel.vue'
 import MissingResourcesView from '@/features/tools/missing-resources/views/MissingResourcesView.vue'
@@ -27,6 +27,21 @@ const router = useRouter()
 const { hasPermission } = usePermissions()
 const activeTool = ref<'metadata' | 'missing' | 'health' | null>(null)
 const healthLoading = ref(false)
+const diagnosticRunning = ref<'identity' | 'transcription' | null>(null)
+const diagnosticResults = ref<Record<string, string>>({})
+async function runProviderDiagnostic(provider: 'identity' | 'transcription') {
+  if (diagnosticRunning.value) return
+  diagnosticRunning.value = provider
+  diagnosticResults.value[provider] = ''
+  try {
+    const result = await testVerificationProvider(provider)
+    diagnosticResults.value[provider] = result.status.replaceAll('_', ' ') + ' (' + (result.durationMs / 1000).toFixed(1) + ' s)'
+  } catch {
+    diagnosticResults.value[provider] = 'Diagnostic request failed'
+  } finally {
+    diagnosticRunning.value = null
+  }
+}
 const healthCheckedAt = ref<string | null>(null)
 const healthQueue = ref<Awaited<ReturnType<typeof fetchVerificationQueue>> | null>(null)
 const healthProviders = ref<Awaited<ReturnType<typeof fetchProviderHealth>> | null>(null)
@@ -359,6 +374,17 @@ function openBookMerge(): void {
               </div>
             </template>
             <p v-else class="text-sm text-muted-foreground">Status unavailable</p>
+            <div v-if="hasPermission('manage_libraries')" class="space-y-2">
+              <p class="text-xs text-muted-foreground">Active tests use synthetic content and may wait for verification jobs.</p>
+              <Button variant="outline" size="sm" :disabled="diagnosticRunning !== null" @click="runProviderDiagnostic('identity')">
+                {{ diagnosticRunning === 'identity' ? 'Testing identity…' : 'Test identity inference' }}
+              </Button>
+              <p v-if="diagnosticResults.identity" role="status" class="text-sm">{{ diagnosticResults.identity }}</p>
+              <Button variant="outline" size="sm" :disabled="diagnosticRunning !== null" @click="runProviderDiagnostic('transcription')">
+                {{ diagnosticRunning === 'transcription' ? 'Testing transcription…' : 'Test transcription' }}
+              </Button>
+              <p v-if="diagnosticResults.transcription" role="status" class="text-sm">{{ diagnosticResults.transcription }}</p>
+            </div>
           </article>
           <article class="rounded-xl border border-border bg-card p-4 space-y-2">
             <h3 class="font-semibold">Verification queue</h3>

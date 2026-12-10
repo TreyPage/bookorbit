@@ -72,6 +72,9 @@ export interface VerificationBatchRun {
 export const fetchVerificationHistory = () =>
   apiJson<VerificationBatchRun[]>(verification + '/history', undefined, failure)
 
+export const testVerificationProvider = (provider: 'identity' | 'transcription') =>
+  apiJson<{ status: string; durationMs: number }>(verification + '/providers/test-' + provider, { method: 'POST' }, failure)
+
 export const fetchVerificationQueue = () => apiJson<VerificationQueue>(verification + '/status', undefined, failure)
 export const fetchProviderHealth = () =>
   apiJson<{ ai: ProviderHealth; transcription: ProviderHealth }>(verification + '/providers', undefined, failure)

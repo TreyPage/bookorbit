@@ -59,6 +59,12 @@ describe('AudiobookOpeningTranscriptionService', () => {
     }
   });
 
+  it('does not contact a provider for an unconfigured diagnostic', async () => {
+    const service = new AudiobookOpeningTranscriptionService({ get: () => undefined } as never);
+    await expect(service.testProvider()).resolves.toEqual({ status: 'not_configured', durationMs: 0 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('requires an explicitly configured transcription endpoint', async () => {
     const disabled = new AudiobookOpeningTranscriptionService({ get: () => undefined } as never);
     await expect(disabled.transcribe('/books/dune.m4b')).rejects.toBeInstanceOf(ServiceUnavailableException);
