@@ -264,6 +264,10 @@ export const BOOK_REQUEST_HANDBACK_CODES = [
   "ALL_TRIED",
   /** Nothing cleared the operator's score floor. Carries `floor`. */
   "BELOW_SCORE_FLOOR",
+  "NO_RELEASES_FOUND",
+  "SEARCH_SOURCES_UNAVAILABLE",
+  "SEARCH_PARTIAL",
+  "RELEASES_FILTERED",
   /** Everything good enough was ruled out by an earlier refusal in the same pass. */
   "ALL_BLOCKED",
   /**

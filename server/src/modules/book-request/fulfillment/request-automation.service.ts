@@ -384,7 +384,7 @@ export class RequestAutomationService implements OnModuleInit {
               reason: `No release scored ${settings.autoGrabMinScore} or better, so this one needs a release picked by hand`,
               meta: { floor: settings.autoGrabMinScore },
             };
-      const handback = this.nothingSearched(pick) ?? scoredNothing;
+      const handback = this.nothingSearched(pick) ?? this.emptySearch(pick) ?? scoredNothing;
       this.auditEvents.emit(AUDIT_EVENT, {
         userId: null,
         actorUsername: 'system',
@@ -525,6 +525,22 @@ export class RequestAutomationService implements OnModuleInit {
    * Why no source was asked anything, where that is what happened. Null when a search really ran
    * and the empty list is a fact about the book rather than about the instance.
    */
+  private emptySearch(pick: ReleasePicks): Handback | null {
+    if (pick.releaseCount > 0) return null;
+    const successful = pick.indexers.filter((source) => source.ok);
+    const failed = pick.indexers.filter((source) => !source.ok);
+    if (failed.length && !successful.length) {
+      return { code: 'SEARCH_SOURCES_UNAVAILABLE', reason: 'All attempted search sources failed or were throttled. No releases could be evaluated.' };
+    }
+    if (failed.length) {
+      return { code: 'SEARCH_PARTIAL', reason: 'No eligible releases returned by responding sources; some sources failed or were throttled.' };
+    }
+    if (successful.some((source) => source.filtered > 0)) {
+      return { code: 'RELEASES_FILTERED', reason: 'Search results were excluded by hard filters before scoring.' };
+    }
+    return { code: 'NO_RELEASES_FOUND', reason: 'No releases were returned for this request. The score floor was not applied.' };
+  }
+
   private nothingSearched(pick: ReleasePicks): Handback | null {
     if (pick.enabledIndexerCount === 0) {
       return pick.configuredIndexerCount === 0
@@ -562,6 +578,7 @@ export class RequestAutomationService implements OnModuleInit {
 
     let picks: ReleasePicks = {
       candidates: [],
+      releaseCount: 0,
       indexers: [],
       allTried: false,
       profileExcludedAll: false,
@@ -599,6 +616,7 @@ export class RequestAutomationService implements OnModuleInit {
 
       picks = {
         candidates,
+        releaseCount: ranked.length,
         indexers: [...indexers.values()],
         allTried: candidates.length === 0 && cleared.length > 0,
         // Only when the profile is what emptied the list. Without this the operator is told nothing
@@ -674,6 +692,7 @@ export class RequestAutomationService implements OnModuleInit {
 }
 
 interface ReleasePicks {
+  releaseCount: number;
   candidates: ReleaseCandidateItem[];
   indexers: IndexerSearchStatus[];
   allTried: boolean;

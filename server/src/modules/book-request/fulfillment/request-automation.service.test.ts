@@ -421,6 +421,19 @@ describe('RequestAutomationService.considerRequest', () => {
    * The floor, the profile and the tried list are all answers about releases. Reporting one of them
    * for a search that never ran sends the approver to tune a number that had no bearing on it.
    */
+  it.each([
+    ['NO_RELEASES_FOUND', [{ ...indexerStatus(9, 'torrent'), count: 0 }]],
+    ['SEARCH_SOURCES_UNAVAILABLE', [{ ...indexerStatus(9, 'torrent'), ok: false, count: 0 }]],
+    ['SEARCH_PARTIAL', [{ ...indexerStatus(9, 'torrent'), count: 0 }, { ...indexerStatus(10, 'torrent'), ok: false, count: 0 }]],
+    ['RELEASES_FILTERED', [{ ...indexerStatus(9, 'torrent'), count: 0, filtered: 3 }]],
+  ] as const)('classifies empty searches as %s', async (code, indexers) => {
+    const { service, fulfillment } = makeService({ releases: [], indexers: [...indexers] });
+    service.considerRequest(7);
+    await settle();
+    expect(fulfillment.grab).not.toHaveBeenCalled();
+    expect(fulfillment.setRequestStatus).toHaveBeenLastCalledWith(7, 'approved', expect.any(String), { code, meta: undefined }, FROM_SEARCHING);
+  });
+
   it('says nothing was searched rather than blaming the score floor when no source is enabled', async () => {
     const { service, fulfillment } = makeService({
       releases: [],
