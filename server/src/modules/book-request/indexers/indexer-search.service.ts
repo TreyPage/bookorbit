@@ -51,6 +51,8 @@ interface CacheEntry {
   resultExpiresAt: number;
   candidatesExpireAt: number;
   query: ReleaseQuery;
+  authors: readonly string[];
+  seriesTitle: string | null;
   /** The resolved release, kept server-side so a grab names an id and never a URL. */
   candidates: Map<string, ReleaseCandidate>;
 }
@@ -231,6 +233,8 @@ export class IndexerSearchService {
       resultExpiresAt: cachedAt + CACHE_TTL_MS,
       candidatesExpireAt: cachedAt + ACTIONABLE_CACHE_TTL_MS,
       query,
+      authors: scoringRequest.authors,
+      seriesTitle: seriesSearchTitle(scoringRequest),
       candidates,
     });
     this.prune(request.id);
@@ -279,7 +283,7 @@ export class IndexerSearchService {
     if (!entry) return undefined;
 
     const config = await this.indexers.resolveConfig(indexerId);
-    const outcome = await this.searchOne(config, entry.query, Date.now() + config.perIndexerTimeoutSeconds * 1000);
+    const outcome = await this.searchOne(config, entry.query, entry.authors, entry.seriesTitle, Date.now() + config.perIndexerTimeoutSeconds * 1000);
     if (outcome.failure) return undefined;
     const refreshed = outcome.releases.find((candidate) => sameRelease(candidate, stale));
     if (!refreshed) return undefined;
@@ -350,7 +354,7 @@ export class IndexerSearchService {
     return outcomes.sort((a, b) => (order.get(a.config.id) ?? 0) - (order.get(b.config.id) ?? 0));
   }
 
-  private async searchOne(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], managerDeadlineAt?: number): Promise<SearchOutcome> {
+  private async searchOne(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], seriesTitle: string | null, managerDeadlineAt?: number): Promise<SearchOutcome> {
     // A credential nothing can read is this source's own problem and nobody else's. Reported here
     // rather than thrown at the resolve, so a rotated encryption key costs the operator one row in
     // the source list instead of the entire search.
@@ -384,7 +388,7 @@ export class IndexerSearchService {
     });
   }
 
-  private async searchResolved(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], managerDeadlineAt?: number): Promise<SearchOutcome> {
+  private async searchResolved(config: ResolvedIndexerConfig, query: ReleaseQuery, authors: readonly string[], seriesTitle: string | null, managerDeadlineAt?: number): Promise<SearchOutcome> {
     const adapter = this.registry.find(config.adapterType);
     if (!adapter) {
       // A row whose adapter is no longer part of the build. It is kept rather than deleted, so
