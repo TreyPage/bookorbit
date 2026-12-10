@@ -9689,6 +9689,15 @@
         "filed": "Filing into the library"
       }
     },
+    "research": {
+      "waiting": "Next search eligible {time}",
+      "due": "Eligible for the next automatic sweep",
+      "disabled": "Automatic searching or grabbing is disabled",
+      "expired": "Automatic search age limit reached",
+      "no_destination": "Destination required",
+      "unsupported": "Unsupported request medium",
+      "attempt_limit": "Automatic attempt limit previously reached"
+    },
     "handback": {
       "AUTOMATION_DISABLED": "Automatic grabbing is off, so this one needs a release picked by hand",
       "NO_DESTINATION": "This request has no destination library, so there is nowhere to file the book",

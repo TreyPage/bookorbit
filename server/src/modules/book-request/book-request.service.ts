@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
+  AUTO_SEARCH_BACKOFF_WEEK_MS,
+  MAX_AUTO_SEARCH_BACKOFF_FACTOR,
   ACTIVE_BOOK_REQUEST_DOWNLOAD_STATUSES,
   ACTIVE_BOOK_REQUEST_STATUSES,
   BOOK_REQUEST_ACTION_ERROR_CODES,
@@ -1435,14 +1437,31 @@ export class BookRequestService {
 
   private async toItems(rows: BookRequestJoinedRow[], viewerId: number): Promise<BookRequestItem[]> {
     const ids = rows.map((r) => r.request.id);
-    const [subscribers, downloads, dismissed] = await Promise.all([
+    const [subscribers, downloads, dismissed, settings] = await Promise.all([
       this.repo.findSubscribers(ids),
       this.downloads.findLatestForRequests(ids),
       this.repo.findDismissedRequestIds(viewerId, ids),
+      this.automationSettings.get(),
     ]);
-    return rows.map((row) =>
-      mapBookRequestRow(row, subscribers.get(row.request.id) ?? [], downloads.get(row.request.id) ?? null, dismissed.has(row.request.id)),
-    );
+    const now = Date.now();
+    return rows.map((row) => {
+      const item = mapBookRequestRow(row, subscribers.get(row.request.id) ?? [], downloads.get(row.request.id) ?? null, dismissed.has(row.request.id));
+      if (item.status !== 'approved') return item;
+      const age = Math.max(0, now - row.request.createdAt.getTime());
+      const state = !settings.autoSearchEnabled || !settings.autoGrabEnabled ? 'disabled'
+        : !isBookRequestMediaKind(item.mediaKind) ? 'unsupported'
+        : item.targetLibraryId == null ? 'no_destination'
+        : settings.autoSearchMaxAgeDays > 0 && age >= settings.autoSearchMaxAgeDays * 86_400_000 ? 'expired'
+        : item.failureCode === 'ATTEMPT_LIMIT' ? 'attempt_limit' : null;
+      if (state) {
+        item.research = { state, eligibleAt: null };
+      } else {
+        const factor = Math.min(MAX_AUTO_SEARCH_BACKOFF_FACTOR, 2 ** Math.floor(age / AUTO_SEARCH_BACKOFF_WEEK_MS));
+        const eligible = row.request.updatedAt.getTime() + settings.autoSearchIntervalHours * 3_600_000 * factor;
+        item.research = { state: eligible <= now ? 'due' : 'waiting', eligibleAt: new Date(eligible).toISOString() };
+      }
+      return item;
+    });
   }
 
   /**
