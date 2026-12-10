@@ -156,6 +156,7 @@ function makeService(
   const automation = { considerRequest: vi.fn() };
   // Nothing pinned for the instance, so the destination stays whatever the request itself names.
   const automationSettings = {
+    get: vi.fn().mockResolvedValue({ autoSearchEnabled: false, autoGrabEnabled: false }),
     resolveDestinationFor: vi.fn().mockResolvedValue({ libraryId: null, folderId: null }),
     ...overrides.automationSettings,
   };
