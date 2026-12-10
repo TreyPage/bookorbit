@@ -137,14 +137,14 @@ export class ContentVerificationRepository {
     };
   }
 
-  async listMetadataHealth(libraryIds: number[], offset: number, limit: number, issue: MetadataHealthIssue | 'all', filters?: ContentFilterRules) {
+  async listMetadataHealth(libraryIds: number[], offset: number, limit: number, issue: MetadataHealthIssue | 'all' | 'priority', filters?: ContentFilterRules) {
     if (!libraryIds.length) return { items: [], total: 0 };
     const flags = this.metadataHealthFlags();
     const where = and(
       inArray(books.libraryId, libraryIds),
       eq(books.status, 'present'),
       ...(filters ? buildContentFilterClauses(filters, this.db) : []),
-      issue === 'all' ? or(...Object.values(flags)) : flags[issue],
+      issue === 'all' ? or(...Object.values(flags)) : issue === 'priority' ? or(flags.missingTitle, flags.missingAuthor, flags.identityConflict, flags.staleVerification) : flags[issue],
     );
     const [total] = await this.db.select({ total: count() }).from(books).leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id)).where(where);
     const items = await this.db
@@ -173,6 +173,8 @@ export class ContentVerificationRepository {
         fileId: bookFiles.id,
         format: bookFiles.format,
         source: bookContentVerifications.source,
+        explanation: bookContentVerifications.explanation,
+        evidence: bookContentVerifications.evidence,
         status: bookContentVerifications.status,
         detectedTitle: bookContentVerifications.detectedTitle,
         detectedAuthor: bookContentVerifications.detectedAuthor,
