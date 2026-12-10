@@ -825,7 +825,7 @@ export class BookRequestRepository {
    * decided again per row afterwards. `approved` alone, so nothing in flight is disturbed and a
    * settled request is never reopened. A destination, because a grab refuses a request with
    * nowhere to file the book and re-declaring that every night would rewrite the same reason on a
-   * row nobody is going to act on until a person edits it. And a cut-off, so a book that never
+   * row nobody is going to act on until a person edits it. And an optional cut-off, so a book that never
    * appears stops costing tracker traffic.
    *
    * The interval itself is per-row rather than one constant: it doubles for each week the request
@@ -851,7 +851,7 @@ export class BookRequestRepository {
           // A request for a retired medium is never searched, so it is never due either.
           inArray(bookRequests.mediaKind, [...BOOK_REQUEST_MEDIA_KINDS]),
           sql`${bookRequests.targetLibraryId} is not null`,
-          sql`${bookRequests.createdAt} > now() - make_interval(days => ${maxAgeDays})`,
+          maxAgeDays === 0 ? undefined : sql`${bookRequests.createdAt} > now() - make_interval(days => ${maxAgeDays})`,
           sql`now() - ${bookRequests.updatedAt} >= make_interval(hours => ${baseIntervalHours}) * least(
             ${backoffCap}::double precision,
             power(2, floor(extract(epoch from now() - ${bookRequests.createdAt}) * 1000 / ${weekMs}))
