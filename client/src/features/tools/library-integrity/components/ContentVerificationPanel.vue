@@ -57,6 +57,38 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = 25
 const filter = ref<ContentVerificationFilter>('needs_review')
+const summaryFilters = [
+  { filter: 'all', label: 'Supported files' },
+  { filter: 'verified', label: 'Verified' },
+  { filter: 'unverified', label: 'Not yet verified' },
+  { filter: 'needs_review', label: 'Needs review' },
+  { filter: 'reviewed', label: 'Reviewed' },
+] as const
+const summary = ref<Partial<Record<ContentVerificationFilter, number>>>({})
+const summaryUnavailable = ref(false)
+let summaryLoading = false
+let summaryUpdatedAt = 0
+async function loadSummary(force = false) {
+  if (summaryLoading || (!force && Date.now() - summaryUpdatedAt < 30_000)) return
+  summaryLoading = true
+  try {
+    const counts = await Promise.all(summaryFilters.map(async ({ filter }) => {
+      const result = await getContentVerificationPage({ page: 1, pageSize: 1, filter })
+      return [filter, result.total] as const
+    }))
+    summary.value = Object.fromEntries(counts)
+    summaryUnavailable.value = false
+    summaryUpdatedAt = Date.now()
+  } catch {
+    summaryUnavailable.value = true
+  } finally {
+    summaryLoading = false
+  }
+}
+function selectSummaryFilter(value: ContentVerificationFilter) {
+  filter.value = value
+  onFilterChange()
+}
 const loading = ref(false)
 const error = ref(false)
 const errorMessage = ref('')
@@ -133,7 +165,7 @@ async function load(): Promise<void> {
 }
 
 async function refreshPanel(): Promise<void> {
-  await Promise.all([load(), loadJobStatus()])
+  await Promise.all([load(), loadJobStatus(), loadSummary(true)])
 }
 
 async function startBatch(): Promise<void> {
@@ -154,7 +186,7 @@ async function verify(item: ContentVerificationEntry): Promise<void> {
   errorMessage.value = ''
   try {
     await verifyBookFileContent(item.fileId)
-    await load()
+    await Promise.all([load(), loadSummary(true)])
   } catch (cause) {
     error.value = true
     errorMessage.value = cause instanceof Error ? cause.message : t('tools.libraryIntegrity.contentVerification.failed')
@@ -184,7 +216,7 @@ async function review(item: ContentVerificationEntry, decision: ContentVerificat
     if (decision === 'confirmed_mismatch' && props.canCorrect && items.value.some((entry) => entry.fileId === item.fileId)) {
       openCorrection(item)
     }
-    await loadJobStatus()
+    await Promise.all([loadJobStatus(), loadSummary(true)])
   } catch (cause) {
     error.value = true
     errorMessage.value = cause instanceof Error ? cause.message : t('tools.libraryIntegrity.contentVerification.failed')
@@ -331,7 +363,7 @@ async function applyCorrection(item: ContentVerificationEntry): Promise<void> {
       })
     }
     closeCorrection()
-    await load()
+    await Promise.all([load(), loadSummary(true)])
   } catch (cause) {
     error.value = true
     errorMessage.value =
@@ -379,10 +411,11 @@ function startPolling() {
   if (statusRefresh) return
   void load()
   void loadJobStatus()
+  void loadSummary(true)
   statusRefresh = setInterval(async () => {
     if (loading.value || verifyingFileId.value !== null || reviewingFileId.value !== null || correctingFileId.value !== null || historyFileId.value !== null) return
     await loadJobStatus()
-    await load()
+    await Promise.all([load(), loadSummary()])
   }, 10000)
 }
 
@@ -446,6 +479,17 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Verification result summary">
+      <button v-for="entry in summaryFilters" :key="entry.filter" type="button"
+        class="rounded-lg border p-3 text-left hover:bg-muted/40"
+        :class="filter === entry.filter ? 'border-primary bg-muted/30' : 'border-border'"
+        :aria-pressed="filter === entry.filter" @click="selectSummaryFilter(entry.filter)">
+        <span class="block text-xs text-muted-foreground">{{ entry.label }}</span>
+        <span class="block text-xl font-semibold tabular-nums">{{ summary[entry.filter] ?? '—' }}</span>
+      </button>
+    </div>
+    <p class="text-xs text-muted-foreground">Counts refer to supported files in your accessible libraries. Review and verified categories can overlap.</p>
+    <p v-if="summaryUnavailable" role="status" class="text-xs text-muted-foreground">Summary refresh failed; displayed counts may be outdated.</p>
     <div v-if="jobStatus" class="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
       <p>
         {{ t('tools.libraryIntegrity.contentVerification.background.status') }}:
@@ -462,6 +506,13 @@ onUnmounted(() => {
           })
         }}
       </p>
+      <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <p>Queued: <strong>{{ jobStatus.queued }}</strong></p>
+        <p>Processing: <strong>{{ jobStatus.processing }}</strong></p>
+        <p>Pending: <strong>{{ jobStatus.pending }}</strong></p>
+        <p>Job errors: <strong>{{ jobStatus.errors }}</strong></p>
+      </div>
+      <p v-if="jobStatus.paused" class="mt-1 font-medium">Queue paused</p>
       <p v-if="jobStatus.lastError" class="text-destructive">{{ jobStatus.lastError }}</p>
     </div>
 
