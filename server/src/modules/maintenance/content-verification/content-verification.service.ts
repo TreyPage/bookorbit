@@ -100,6 +100,29 @@ export class ContentVerificationService {
     });
   }
 
+  async testIdentityProvider() {
+    return this.serializeVerification(async () => {
+      const started = Date.now();
+      const modelConfigured = this.ai.isConfigured();
+      if (!modelConfigured) return { status: 'not_configured', durationMs: 0 };
+      try {
+        const result = await this.ai.compare({
+          expectedTitle: 'The Lantern Archive',
+          expectedAuthors: ['Morgan Vale'],
+          source: 'ebook',
+          force: true,
+          evidence: [{ label: 'title.xhtml', text: 'The Lantern Archive by Morgan Vale' }],
+        });
+        return { status: result.status === 'match' ? 'passed' : 'unexpected_result', durationMs: Date.now() - started };
+      } catch (error) {
+        return {
+          status: error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'failed',
+          durationMs: Date.now() - started,
+        };
+      }
+    });
+  }
+
   async providerHealth() {
     const [ai, transcription] = await Promise.all([this.ai.health(), this.transcription.health()]);
     return { ai, transcription };
