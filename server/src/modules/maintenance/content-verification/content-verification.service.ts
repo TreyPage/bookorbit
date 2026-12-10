@@ -909,6 +909,24 @@ export class ContentVerificationService {
     const status = integrityFailure ? 'mismatch' : identityStatus;
     const identityModel = transcriptionModel ? `${transcriptionModel} + ${aiModel}` : aiModel;
     const model = integrityFailure ? 'structural-integrity' : identityModel;
+    const previous = status === 'inconclusive' && !integrityFailure
+      ? await this.repository.findResultForFile(fileId)
+      : null;
+    if (previous && file.fileHash &&
+        previous.fileHash === file.fileHash &&
+        previous.unitFingerprint === file.unitFingerprint &&
+        previous.expectedTitle === title &&
+        JSON.stringify(previous.expectedAuthors) === JSON.stringify(file.authors) &&
+        previous.reviewStatus !== 'needs_recheck' &&
+        previous.reviewStatus !== 'confirmed_mismatch' &&
+        (previous.status === 'match' || previous.reviewStatus === 'false_positive')) {
+      await this.repository.recordVerificationAttempt(fileId, {
+        status, explanation: comparison.explanation, confidence: comparison.confidence,
+        detected_title: comparison.detectedTitle, detected_author: comparison.detectedAuthor,
+        evidence, model, preserved_previous_result: true,
+      });
+      return { ...previous, stale: false, explanation: 'Latest recheck was inconclusive; previous verified identity retained. ' + comparison.explanation };
+    }
     const result = await this.repository.saveResult({
       bookFileId: file.fileId,
       fileHash: file.fileHash,

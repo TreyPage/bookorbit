@@ -44,6 +44,7 @@ describe('ContentVerificationService', () => {
     findResultForFile: vi.fn(),
     listCandidates: vi.fn(),
     saveResult: vi.fn(),
+    recordVerificationAttempt: vi.fn().mockResolvedValue(undefined),
     updateReview: vi.fn(),
     enqueueJobs: vi.fn().mockResolvedValue(undefined),
     findCorrectionContext: vi.fn(),
@@ -86,6 +87,7 @@ describe('ContentVerificationService', () => {
       fileWriteService as never,
     );
     repository.findFileForVerification.mockResolvedValue(file);
+    repository.findResultForFile.mockResolvedValue(null);
     vi.mocked(extractEpubContentEvidence).mockResolvedValue({
       documents: [{ path: 'title.xhtml', text: 'Dune by Frank Herbert', likelyTitlePage: true }],
       truncated: false,
@@ -99,6 +101,26 @@ describe('ContentVerificationService', () => {
       explanation: 'The title page matches.',
     });
     repository.saveResult.mockImplementation((value: Record<string, unknown>) => ({ id: 1, ...value }));
+  });
+
+  it('retains an unchanged verified identity when a later check is inconclusive', async () => {
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: file.fileHash, expectedTitle: file.title, expectedAuthors: file.authors,
+      status: 'match', reviewStatus: null,
+    });
+    ai.compare.mockResolvedValueOnce({ status: 'inconclusive', detectedTitle: null, confidence: 0.9, explanation: 'Insufficient evidence' });
+    await expect(service.verifyFile({ id: 10 } as never, 7)).resolves.toMatchObject({ status: 'match', stale: false });
+    expect(repository.saveResult).not.toHaveBeenCalled();
+    expect(repository.recordVerificationAttempt).toHaveBeenCalledWith(7, expect.objectContaining({ status: 'inconclusive', preserved_previous_result: true }));
+  });
+
+  it('does not preserve a result for a changed file', async () => {
+    repository.findResultForFile.mockResolvedValue({
+      fileHash: 'old-hash', expectedTitle: file.title, expectedAuthors: file.authors, status: 'match',
+    });
+    ai.compare.mockResolvedValueOnce({ status: 'inconclusive', detectedTitle: null, confidence: 0.9, explanation: 'Insufficient evidence' });
+    await expect(service.verifyFile({ id: 10 } as never, 7)).resolves.toMatchObject({ status: 'inconclusive' });
+    expect(repository.saveResult).toHaveBeenCalled();
   });
 
   it('records a human mismatch decision and reviewer note without changing metadata', async () => {
