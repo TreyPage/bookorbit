@@ -21,6 +21,7 @@ import MissingResourcesView from '@/features/tools/missing-resources/views/Missi
 import { Button } from '@/components/ui/button'
 
 const router = useRouter()
+const activeTool = ref<'metadata' | 'missing' | null>(null)
 const { t } = useI18n()
 const scanStatus = ref<LibraryIntegrityScanStatus | null>(null)
 const scanLoading = ref(false)
@@ -306,7 +307,12 @@ function openBookMerge(): void {
       <p class="max-w-3xl text-sm text-muted-foreground">{{ t('tools.libraryIntegrity.description') }}</p>
     </header>
 
-    <MetadataHealthPanel />
+    <template v-if="activeTool">
+      <Button variant="outline" size="sm" class="self-start" @click="activeTool = null">Back to Library Integrity</Button>
+      <MetadataHealthPanel v-if="activeTool === 'metadata'" />
+      <MissingResourcesView v-else embedded />
+    </template>
+    <template v-else>
 
     <section class="rounded-xl border border-border bg-card p-5" aria-live="polite">
       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -575,6 +581,32 @@ function openBookMerge(): void {
 
     <section class="grid gap-4 md:grid-cols-2" :aria-label="t('tools.libraryIntegrity.checksLabel')">
       <article class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
+          <ShieldCheck class="size-5" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold text-foreground">Metadata Health</h2>
+          <p class="text-sm text-muted-foreground">Review metadata issues and suggested corrections.</p>
+        </div>
+        <Button class="mt-auto self-start" variant="outline" size="sm" @click="activeTool = 'metadata'">
+          {{ t('tools.libraryIntegrity.openCheck') }}
+          <ArrowRight class="size-4" aria-hidden="true" />
+        </Button>
+      </article>
+      <article class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
+          <Files class="size-5" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold text-foreground">{{ t('tools.header.missingResources') }}</h2>
+          <p class="text-sm text-muted-foreground">{{ t('tools.libraryIntegrity.missingDescription') }}</p>
+        </div>
+        <Button class="mt-auto self-start" variant="outline" size="sm" @click="activeTool = 'missing'">
+          {{ t('tools.libraryIntegrity.openCheck') }}
+          <ArrowRight class="size-4" aria-hidden="true" />
+        </Button>
+      </article>
+      <article class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div class="flex items-start justify-between gap-3">
           <div class="grid size-10 place-items-center rounded-lg bg-muted text-foreground">
             <ShieldCheck class="size-5" aria-hidden="true" />
@@ -656,24 +688,6 @@ function openBookMerge(): void {
       </article>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
-      <header class="space-y-1">
-        <h2 class="text-lg font-semibold text-foreground">{{ t('tools.header.missingResources') }}</h2>
-        <p class="text-sm text-muted-foreground">{{ t('tools.libraryIntegrity.missingDescription') }}</p>
-      </header>
-      <MissingResourcesView embedded />
-    </section>
-
-    <section class="rounded-xl border border-dashed border-border bg-card/30 p-5">
-      <div class="flex items-start gap-3">
-        <div class="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-          <ShieldCheck class="size-4" aria-hidden="true" />
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-sm font-semibold text-foreground">{{ t('tools.libraryIntegrity.futureTitle') }}</h2>
-          <p class="text-sm text-muted-foreground">{{ t('tools.libraryIntegrity.futureDescription') }}</p>
-        </div>
-      </div>
-    </section>
+    </template>
   </div>
 </template>
