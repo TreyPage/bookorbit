@@ -790,7 +790,7 @@ export class ContentVerificationService {
         try {
           transcript = offset === 0 ? await this.transcription.transcribe(part.path) : await this.transcription.transcribe(part.path, offset);
         } catch (error) {
-          if (error instanceof EmptyAudioSampleError) break;
+          if (error instanceof EmptyAudioSampleError) continue;
           throw error;
         }
         models.push(transcript.model);

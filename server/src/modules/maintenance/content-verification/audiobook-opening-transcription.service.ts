@@ -12,6 +12,28 @@ const FFMPEG_TIMEOUT_MS = 60_000;
 
 export class EmptyAudioSampleError extends Error {}
 
+const PCM_BYTES_PER_SECOND = 16000 * 2;
+
+/** Frame decoded mono 16 kHz signed 16-bit PCM with exact RIFF lengths. */
+export function encodeVerificationWav(pcm: Buffer): Buffer {
+  if (pcm.length < PCM_BYTES_PER_SECOND) throw new EmptyAudioSampleError('Audiobook sample contains less than one second of decoded audio');
+  if (pcm.length % 2 !== 0 || pcm.length > MAX_AUDIO_SAMPLE_BYTES - 44) throw new Error('Invalid decoded audio sample length');
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16000, 24);
+  header.writeUInt32LE(PCM_BYTES_PER_SECOND, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
 export interface OpeningAudioTranscript {
   transcript: string;
   sampleSeconds: number;
@@ -44,13 +66,17 @@ export function extractOpeningAudioSample(
         absolutePath,
         '-t',
         String(sampleSeconds),
+        '-map',
+        '0:a:0',
         '-vn',
         '-ac',
         '1',
         '-ar',
         '16000',
+        '-c:a',
+        'pcm_s16le',
         '-f',
-        'mp3',
+        's16le',
         'pipe:1',
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
@@ -90,11 +116,11 @@ export function extractOpeningAudioSample(
           return;
         }
         const audio = Buffer.concat(chunks);
-        if (audio.length === 0) {
-          reject(new EmptyAudioSampleError('Audiobook opening sample was empty'));
-          return;
+        try {
+          resolve(encodeVerificationWav(audio));
+        } catch (error) {
+          reject(error);
         }
-        resolve(audio);
       });
     });
   });
@@ -135,15 +161,16 @@ export class AudiobookOpeningTranscriptionService {
       throw error;
     });
     this.logger.log(`[content-verification.stt] extraction completed durationMs=${Date.now() - started} bytes=${audio.length}`);
-    const cacheKey = createHash('sha256').update(baseUrl).update('\0').update(model).update('\0').update(audio).digest('hex');
+    const actualSampleSeconds = (audio.length - 44) / PCM_BYTES_PER_SECOND;
+    const cacheKey = createHash('sha256').update('wav-pcm-v1\0').update(baseUrl).update('\0').update(model).update('\0').update(audio).digest('hex');
     const cached = await this.repository?.readTranscript(cacheKey);
     if (cached !== undefined && cached !== null) {
       this.logger.log('[content-verification.stt] cache hit');
-      return { transcript: cached, sampleSeconds, offsetSeconds, model };
+      return { transcript: cached, sampleSeconds: actualSampleSeconds, offsetSeconds, model };
     }
     const form = new FormData();
     form.set('model', model);
-    form.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/mpeg' }), 'opening.mp3');
+    form.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'opening.wav');
 
     const requestStarted = Date.now();
     this.logger.log('[content-verification.stt] request started timeoutMs=90000');
@@ -165,7 +192,7 @@ export class AudiobookOpeningTranscriptionService {
       const transcript = result.text.trim().slice(0, 12_000);
       await this.repository?.cacheTranscript(cacheKey, transcript);
       this.logger.log(`[content-verification.stt] completed durationMs=${Date.now() - requestStarted} transcriptChars=${transcript.length}`);
-      return { transcript, sampleSeconds, offsetSeconds, model };
+      return { transcript, sampleSeconds: actualSampleSeconds, offsetSeconds, model };
     } catch (error) {
       this.logger.warn(
         `[content-verification.stt] request failed durationMs=${Date.now() - requestStarted} errorType=${error instanceof Error ? error.name : 'Unknown'}`,
