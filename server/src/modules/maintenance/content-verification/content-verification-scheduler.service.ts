@@ -8,6 +8,15 @@ import { AudiobookOpeningTranscriptionService } from './audiobook-opening-transc
 import { ContentVerificationRepository } from './content-verification.repository';
 import { ContentVerificationService } from './content-verification.service';
 
+const HISTORY_KEY = 'content_verification_batch_history';
+const HISTORY_LIMIT = 50;
+export interface VerificationBatchRun {
+  startedAt: string;
+  finishedAt: string;
+  manual: boolean;
+  status: 'completed' | 'failed';
+}
+
 const SETTINGS_KEY = 'content_verification_schedule';
 const DEFAULT_SCHEDULE: ContentVerificationSchedule = {
   enabled: true,
@@ -153,12 +162,42 @@ export class ContentVerificationSchedulerService {
     await this.runBatch(false);
   }
 
+  async getRunHistory(): Promise<VerificationBatchRun[]> {
+    const raw = await this.appSettings.getValue(HISTORY_KEY);
+    try {
+      const parsed: unknown = JSON.parse(raw ?? '[]');
+      return Array.isArray(parsed) ? parsed.slice(0, HISTORY_LIMIT) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async recordRun(run: VerificationBatchRun): Promise<void> {
+    try {
+      const history = await this.getRunHistory();
+      await this.appSettings.setValue(HISTORY_KEY, JSON.stringify([run, ...history].slice(0, HISTORY_LIMIT)));
+    } catch {
+      this.logger.warn('[content-verification.background] could not persist batch history');
+    }
+  }
+
   async runBatch(manual = false): Promise<ContentVerificationJobStatus> {
     if (this.running) return this.getStatus();
     this.running = true;
+    const startedAt = new Date().toISOString();
+    let admitted = false;
+    let status: VerificationBatchRun['status'] = 'completed';
     try {
-      await this.processBatch(manual);
+      if (!(await this.shouldStop(manual))) {
+        admitted = true;
+        await this.processBatch(manual);
+      }
+    } catch (error) {
+      status = 'failed';
+      admitted = true;
+      throw error;
     } finally {
+      if (admitted) await this.recordRun({ startedAt, finishedAt: new Date().toISOString(), manual, status });
       this.running = false;
     }
     return this.getStatus();

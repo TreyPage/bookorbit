@@ -25,6 +25,12 @@ export class ContentVerificationController {
     return this.scheduler.getStatus();
   }
 
+  @Get('background/history')
+  @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
+  getBackgroundHistory() {
+    return this.scheduler.getRunHistory();
+  }
+
   @Get('background/providers')
   @RequireAnyPermission(Permission.ManageLibraries, Permission.ManageAppSettings)
   getProviders() {
