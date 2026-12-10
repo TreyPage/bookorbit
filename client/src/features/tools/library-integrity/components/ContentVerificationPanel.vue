@@ -14,6 +14,7 @@ import {
   reviewBookFileContent,
   searchContentVerificationCorrectionTargets,
   startContentVerificationBatch,
+  queueAllContentVerification,
   verifyBookFileContent,
   type ContentVerificationCorrectionInput,
   type ContentVerificationCorrectionPreview,
@@ -63,6 +64,24 @@ const reviewSuccess = ref('')
 const verifyingFileId = ref<number | null>(null)
 const jobStatus = ref<ContentVerificationJobStatus | null>(null)
 const startingBatch = ref(false)
+const queueingAll = ref(false)
+const queueAllNotice = ref('')
+async function queueAll() {
+  if (queueingAll.value || !window.confirm('Queue all supported library content for verification, including previously verified files? Processing follows your maintenance schedule.')) return
+  queueingAll.value = true
+  queueAllNotice.value = ''
+  error.value = false
+  errorMessage.value = ''
+  try {
+    jobStatus.value = await queueAllContentVerification()
+    queueAllNotice.value = 'Library verification queued. Use Run batch to process a batch now, or wait for the maintenance window.'
+  } catch {
+    error.value = true
+    errorMessage.value = 'Unable to queue library verification.'
+  } finally {
+    queueingAll.value = false
+  }
+}
 const reviewNotes = ref<Record<number, string>>({})
 const reviewingFileId = ref<number | null>(null)
 const correctingFileId = ref<number | null>(null)
@@ -405,6 +424,9 @@ onUnmounted(() => {
               : t('tools.libraryIntegrity.contentVerification.background.run')
           }}
         </Button>
+        <Button v-if="canStart" size="sm" variant="outline" :disabled="queueingAll" @click="queueAll">
+          {{ queueingAll ? 'Queueing…' : 'Verify all' }}
+        </Button>
         <Button size="sm" variant="outline" :disabled="loading" @click="refreshPanel">
           {{ t('tools.libraryIntegrity.contentVerification.refresh') }}
         </Button>
@@ -430,6 +452,7 @@ onUnmounted(() => {
       <p v-if="jobStatus.lastError" class="text-destructive">{{ jobStatus.lastError }}</p>
     </div>
 
+    <p v-if="queueAllNotice" role="status" class="text-sm">{{ queueAllNotice }}</p>
     <p v-if="reviewSuccess" role="status" aria-live="polite" class="text-sm font-medium text-emerald-600">
       {{ reviewSuccess }}
     </p>
