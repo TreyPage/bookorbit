@@ -70,6 +70,23 @@ describe('ContentVerificationSchedulerService', () => {
     expect((await service.getStatus()).status).toBe('idle');
   });
 
+  it('records admitted batches but not paused scheduler ticks', async () => {
+    const { service } = setup();
+    await service.runBatch(true);
+    await service.pause();
+    await service.runBatch(true);
+    expect(await service.getRunHistory()).toEqual([
+      expect.objectContaining({ manual: true, status: 'completed', startedAt: expect.any(String), finishedAt: expect.any(String) }),
+    ]);
+  });
+
+  it('records batch-level failures', async () => {
+    const { service, repo } = setup();
+    repo.recoverJobs.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(service.runBatch(true)).rejects.toThrow('database unavailable');
+    expect(await service.getRunHistory()).toEqual([expect.objectContaining({ status: 'failed' })]);
+  });
+
   it('claims and completes persistent jobs', async () => {
     const { service, repo, job } = setup();
     await service.runBatch(true);
