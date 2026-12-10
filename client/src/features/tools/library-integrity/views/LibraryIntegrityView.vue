@@ -16,6 +16,7 @@ import {
   startLibraryIntegrityScan,
 } from '@/features/tools/api/library-integrity'
 import { fetchVerificationQueue, fetchProviderHealth, fetchVerificationSchedule } from '@/features/tools/api/ai-tools'
+import RequestAutomationPanel from '@/features/book-requests/components/RequestAutomationPanel.vue'
 import MetadataHealthPanel from '../components/MetadataHealthPanel.vue'
 import MissingResourcesView from '@/features/tools/missing-resources/views/MissingResourcesView.vue'
 
@@ -381,6 +382,7 @@ function openBookMerge(): void {
           </article>
         </div>
         <Button variant="outline" @click="router.push({ name: 'tools-library-integrity-content-verification' })">Open Content Verification</Button>
+        <RequestAutomationPanel v-if="hasPermission('manage_book_requests')" read-only />
       </section>
       <MissingResourcesView v-else embedded />
     </template>
