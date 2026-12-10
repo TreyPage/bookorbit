@@ -104,6 +104,28 @@ describe('ReadingSessionService', () => {
     expect(mockUserStatistics.invalidateUser).toHaveBeenCalledWith(12);
   });
 
+  it('invalidates cached statistics when a cumulative checkpoint extends a session', async () => {
+    mockRepo.saveSession.mockResolvedValueOnce({ kind: 'superseded', addedSeconds: 62 });
+    await service.save(42, {
+      sessionId: 'checkpoint',
+      startedAt: '2026-04-15T10:00:00.000Z',
+      endedAt: '2026-04-15T10:02:04.000Z',
+      durationSeconds: 124,
+    }, makeUser({ id: 12 }));
+    expect(mockUserStatistics.invalidateUser).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
+  it('does not invalidate statistics for an identical checkpoint replay', async () => {
+    mockRepo.saveSession.mockResolvedValueOnce({ kind: 'skipped', reason: 'duplicate_session_id' });
+    await service.save(42, {
+      sessionId: 'checkpoint',
+      startedAt: '2026-04-15T10:00:00.000Z',
+      endedAt: '2026-04-15T10:02:04.000Z',
+      durationSeconds: 124,
+    }, makeUser({ id: 12 }));
+    expect(mockUserStatistics.invalidateUser).not.toHaveBeenCalled();
+  });
+
   it('passes nullable progress values through as null', async () => {
     await service.save(
       42,
