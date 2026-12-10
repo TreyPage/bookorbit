@@ -171,7 +171,20 @@ async function review(item: ContentVerificationEntry, decision: ContentVerificat
   try {
     await reviewBookFileContent(item.fileId, decision, reviewNotes.value[item.fileId])
     reviewSuccess.value = `${t('tools.libraryIntegrity.contentVerification.review.label')}: ${t('tools.libraryIntegrity.contentVerification.review.status.' + decision)}`
+    if (decision === 'needs_recheck') {
+      reviewSuccess.value = 'Recheck queued. Processing follows the verification maintenance schedule.'
+    } else if (decision === 'false_positive') {
+      reviewSuccess.value = 'Confirmed correct. This file is now in Verified.'
+    } else {
+      reviewSuccess.value = 'Mismatch confirmed. Review the file correction options below.'
+      filter.value = 'reviewed'
+      page.value = 1
+    }
     await load()
+    if (decision === 'confirmed_mismatch' && props.canCorrect && items.value.some((entry) => entry.fileId === item.fileId)) {
+      openCorrection(item)
+    }
+    await loadJobStatus()
   } catch (cause) {
     error.value = true
     errorMessage.value = cause instanceof Error ? cause.message : t('tools.libraryIntegrity.contentVerification.failed')
@@ -536,11 +549,11 @@ onUnmounted(() => {
                   {{ t('tools.libraryIntegrity.contentVerification.review.confirmMismatch') }}
                 </Button>
                 <Button size="sm" variant="outline" :disabled="item.stale || reviewingFileId !== null" @click="review(item, 'false_positive')">
-                  {{ t('tools.libraryIntegrity.contentVerification.review.falsePositive') }}
+                  Confirm correct
                 </Button>
               </template>
-              <Button size="sm" variant="outline" :disabled="item.stale || reviewingFileId !== null" @click="review(item, 'needs_recheck')">
-                {{ t('tools.libraryIntegrity.contentVerification.review.needsRecheck') }}
+              <Button size="sm" variant="outline" :disabled="reviewingFileId !== null" @click="review(item, 'needs_recheck')">
+                Queue recheck
               </Button>
             </div>
           </div>
