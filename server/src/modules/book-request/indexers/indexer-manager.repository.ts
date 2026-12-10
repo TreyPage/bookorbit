@@ -139,6 +139,7 @@ export class IndexerManagerRepository {
         const current = byExternalId.get(externalId);
         const adapterType = source.protocol === 'torrent' ? 'torznab' : 'newznab';
         const metadata = {
+          ...(source.bookCategories === undefined ? {} : { bookCategories: source.bookCategories }),
           displayName: source.name,
           implementation: source.implementation,
           protocol: source.protocol,
