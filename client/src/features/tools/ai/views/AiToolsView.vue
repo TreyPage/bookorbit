@@ -91,8 +91,8 @@ onUnmounted(stop)
 <template>
   <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
     <header>
-      <h1 class="text-lg font-semibold">{{ t('tools.ai.title') }}</h1>
-      <p class="text-sm text-muted-foreground">{{ t('tools.ai.description') }}</p>
+      <h1 class="text-lg font-semibold">{{ t('tools.libraryIntegrity.contentVerification.title') }}</h1>
+      <p class="text-sm text-muted-foreground">{{ t('tools.libraryIntegrity.contentVerification.description') }}</p>
     </header>
     <p v-if="!canMonitor && !canEdit && !canReview" role="alert">{{ t('tools.ai.accessDenied') }}</p>
     <section v-if="canMonitor" class="space-y-3 rounded-lg border border-border bg-card p-4">
@@ -128,7 +128,7 @@ onUnmounted(stop)
         }}
       </p>
     </section>
-    <RouterLink v-if="canEdit" :to="{ name: 'tools-library-integrity' }" class="text-sm underline">{{ t('tools.ai.metadata') }}</RouterLink>
+    <RouterLink v-if="hasPermission('library_delete_books')" :to="{ name: 'tools-library-integrity' }" class="text-sm underline">{{ t('common.back') }}</RouterLink>
     <ContentVerificationPanel v-if="canReview" :can-edit="canEdit" :can-correct="canCorrect" :can-start="false" :can-monitor="false" />
 
 
