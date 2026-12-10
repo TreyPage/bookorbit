@@ -4,6 +4,7 @@ import type { BookRequestMediaKind, IndexerCategoryMap, IndexerColor, IndexerSet
 import { requestIndexerManagers } from './request-indexer-managers';
 
 export interface ManagedIndexerMetadata {
+  bookCategories?: number[];
   displayName: string;
   implementation: string | null;
   protocol: 'torrent' | 'usenet';
