@@ -80,11 +80,13 @@ export class ReadingSessionService {
       const result = await this.repo.saveSession(...saveArgs, sync, dto.sessionType ?? 'read');
 
       this.logger.log(
-        `[${event}] [end] fileId=${fileId} userId=${user.id} sessionId=${dto.sessionId} durationMs=${Date.now() - startedAtMs} outcome=${result.kind}${result.kind === 'skipped' ? ` reason=${result.reason}` : ''} - reading session save completed`,
+        `[${event}] [end] fileId=${fileId} userId=${user.id} sessionId=${dto.sessionId} durationMs=${Date.now() - startedAtMs} outcome=${result.kind}${result.kind === 'skipped' ? ` reason=${result.reason}` : result.kind === 'superseded' ? ` addedSeconds=${result.addedSeconds}` : ''} - reading session save completed`,
       );
 
-      if (result.kind === 'saved') {
+      if (result.kind === 'saved' || result.kind === 'superseded') {
         this.userStatistics.invalidateUser(user.id);
+      }
+      if (result.kind === 'saved') {
         const meaningfulActivity = durationSeconds >= 300 || (dto.progressDelta ?? 0) >= 1;
         if (meaningfulActivity && file && dto.endProgress != null) {
           await this.bookService.autoUpdateReadStatusForProgress(user.id, file, dto.endProgress, {
@@ -119,6 +121,7 @@ export class ReadingSessionService {
   async recordCumulativeSyncedSession(params: RecordCumulativeReadingSessionParams): Promise<RecordCumulativeReadingSessionResult> {
     const result = await this.repo.recordCumulativeSyncedSession(params);
 
+    if (result.kind === 'saved') this.userStatistics.invalidateUser(params.userId);
     if (result.kind === 'saved' && params.bookFileId !== null) {
       const startedAt = new Date(params.endedAt.getTime() - result.durationSeconds * 1000);
       this.achievementEvents.emit(ACHIEVEMENT_EVENT_READING_SESSION_SAVED, {
