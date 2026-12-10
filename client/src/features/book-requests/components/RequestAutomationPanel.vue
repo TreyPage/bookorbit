@@ -14,6 +14,8 @@ type AutomationEvent = {
   resourceId: number | null
 }
 
+defineProps<{ readOnly?: boolean }>()
+
 const events = ref<AutomationEvent[]>([])
 const loading = ref(false)
 const failed = ref(false)
@@ -21,7 +23,7 @@ const runningJob = ref<string | null>(null)
 const runMessage = ref('')
 
 const jobs = [
-  { id: 'periodic_search', title: 'Periodic re-search', cadence: 'Hourly' },
+  { id: 'periodic_search', title: 'Periodic re-search', cadence: 'Configured interval' },
   { id: 'watchdog', title: 'Stalled download watchdog', cadence: 'Every 10 minutes' },
   { id: 'seed_cleanup', title: 'Seed-goal cleanup', cadence: 'Every minute' },
 ] as const
@@ -55,6 +57,7 @@ async function runNow(job: string): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
+  if (loading.value) return
   loading.value = true
   failed.value = false
   try {
@@ -64,6 +67,7 @@ async function refresh(): Promise<void> {
     events.value = result.data
   } catch {
     failed.value = true
+    events.value = []
   } finally {
     loading.value = false
   }
@@ -116,6 +120,7 @@ onMounted(() => void refresh())
         </template>
         <p v-else class="mt-3 text-sm text-muted-foreground">No scheduler run recorded yet.</p>
         <button
+          v-if="!readOnly"
           type="button"
           class="mt-3 rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted disabled:opacity-50"
           :disabled="runningJob !== null"
