@@ -497,6 +497,8 @@ export interface BookRequestItem extends BookRequestWorkSnapshot {
    * caller can see it. A pair is then one entry, led by its ebook half.
    */
   companion?: BookRequestItem | null;
+  /** Estimated eligibility for periodic search, not a guaranteed execution time. */
+  research?: { state: 'waiting' | 'due' | 'disabled' | 'expired' | 'no_destination' | 'unsupported' | 'attempt_limit'; eligibleAt: string | null };
   createdAt: string;
   updatedAt: string;
 }
