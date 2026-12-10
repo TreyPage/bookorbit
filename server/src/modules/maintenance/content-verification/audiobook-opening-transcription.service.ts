@@ -170,7 +170,7 @@ export class AudiobookOpeningTranscriptionService {
     }
     try {
       const transcript = await this.requestTranscript(audio);
-      const words = transcript.toLowerCase().match(/[a-z]+/g) ?? [];
+      const words: string[] = transcript.toLowerCase().match(/[a-z]+/g) ?? [];
       return {
         status: words.includes('lantern') && words.includes('archive') ? 'passed' : 'unexpected_result',
         durationMs: Date.now() - started,
