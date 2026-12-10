@@ -45,6 +45,8 @@ export interface IdentityEvidence {
   detectedAuthor: string | null
   confidence: number | null
   reviewStatus: string | null
+  explanation?: string | null
+  evidence?: { label: string; text: string }[] | null
   stale: boolean
 }
 export interface Suggestions {
@@ -69,7 +71,7 @@ export type VerificationAction = 'run' | 'pause' | 'resume' | 'cancel' | 'retry'
 export const controlVerification = (action: VerificationAction) =>
   apiJson<VerificationQueue>(verification + '/' + action, { method: 'POST' }, failure)
 
-export const fetchMetadataHealth = (page: number, issue: MetadataIssue | 'all') =>
+export const fetchMetadataHealth = (page: number, issue: MetadataIssue | 'all' | 'priority') =>
   apiJson<{ items: MetadataHealthRow[]; total: number }>(
     metadata + '?' + new URLSearchParams({ page: String(page), pageSize: '20', issue }),
     undefined,
