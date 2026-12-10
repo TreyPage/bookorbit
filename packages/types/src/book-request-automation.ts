@@ -96,7 +96,7 @@ export interface BookRequestAutomationSettings {
   autoSearchIntervalHours: number;
   /** How often the scheduler checks the request queue for requests whose own search interval is due. */
   autoSearchSweepIntervalMinutes: number;
-  /** How long a request keeps being searched for before it is left to a person. */
+  /** How long a request keeps being searched for before it is left to a person; zero disables the age cutoff. */
   autoSearchMaxAgeDays: number;
   /** Hours without byte progress before the watchdog marks an active download stalled. */
   stalledDownloadTimeoutHours: number;
@@ -180,7 +180,7 @@ export const MIN_AUTO_SEARCH_INTERVAL_HOURS = 1;
 export const MAX_AUTO_SEARCH_INTERVAL_HOURS = 168;
 export const MIN_AUTO_SEARCH_SWEEP_INTERVAL_MINUTES = 5;
 export const MAX_AUTO_SEARCH_SWEEP_INTERVAL_MINUTES = 1440;
-export const MIN_AUTO_SEARCH_MAX_AGE_DAYS = 1;
+export const MIN_AUTO_SEARCH_MAX_AGE_DAYS = 0;
 export const MAX_AUTO_SEARCH_MAX_AGE_DAYS = 365;
 export const MIN_STALLED_DOWNLOAD_TIMEOUT_HOURS = 1;
 export const MAX_STALLED_DOWNLOAD_TIMEOUT_HOURS = 168;
