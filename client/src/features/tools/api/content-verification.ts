@@ -150,9 +150,10 @@ export async function getContentVerificationPage(params: {
   return response.json() as Promise<ContentVerificationPage>
 }
 
-export async function verifyBookFileContent(fileId: number): Promise<void> {
+export async function verifyBookFileContent(fileId: number): Promise<Pick<ContentVerificationEntry, 'status' | 'explanation' | 'detectedTitle' | 'detectedAuthor'>> {
   const response = await api(`/api/v1/maintenance/content-verification/${fileId}/verify`, { method: 'POST' })
   if (!response.ok) throw new Error('content_verification_failed')
+  return response.json()
 }
 
 export async function reviewBookFileContent(
