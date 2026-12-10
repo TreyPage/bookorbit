@@ -93,6 +93,13 @@ describe('RequestAutomationSettingsService.get', () => {
 });
 
 describe('RequestAutomationSettingsService.update', () => {
+  it('accepts zero as an unlimited search age and reads it back', async () => {
+    const { service, appSettings } = makeService({ [KEYS.AUTO_SEARCH_MAX_AGE_DAYS]: '0' });
+    await expect(service.get()).resolves.toMatchObject({ autoSearchMaxAgeDays: 0 });
+    await service.update({ autoSearchMaxAgeDays: 0 });
+    expect(appSettings.setValue).toHaveBeenCalledWith(KEYS.AUTO_SEARCH_MAX_AGE_DAYS, '0');
+  });
+
   it('writes only the knobs the caller named', async () => {
     const { service, appSettings } = makeService();
 
