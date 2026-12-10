@@ -36,7 +36,7 @@ export interface EpubContentInspection {
  * This deliberately does not return the whole book: only the first few XHTML spine
  * documents are inspected, with strict per-document and aggregate limits.
  */
-export async function extractEpubContentEvidence(absolutePath: string): Promise<EpubContentInspection> {
+export async function extractEpubContentEvidence(absolutePath: string, options: { excludePaths?: string[]; expanded?: boolean } = {}): Promise<EpubContentInspection> {
   const zip = await unzipper.Open.file(absolutePath);
   const containerFile = zip.files.find((file) => file.path.replace(/^\//, '') === 'META-INF/container.xml');
   if (!containerFile) throw new Error('EPUB container.xml is missing');
@@ -98,10 +98,12 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
     return /title|copyright|frontmatter|half.?title|colophon/i.test(href);
   };
   const indexedRefs = itemRefs.map((itemRef, index) => ({ itemRef, index }));
+  const spineLimit = options.expanded ? 64 : MAX_SPINE_ITEMS;
+  const excluded = new Set(options.excludePaths ?? []);
   const prioritizedRefs = indexedRefs
-    .filter(({ itemRef, index }) => index < MAX_SPINE_ITEMS || isIdentityPage(itemRef))
+    .filter(({ itemRef, index }) => index < spineLimit || isIdentityPage(itemRef))
     .sort((a, b) => Number(isIdentityPage(b.itemRef)) - Number(isIdentityPage(a.itemRef)) || a.index - b.index)
-    .slice(0, MAX_SPINE_ITEMS);
+    .slice(0, spineLimit);
   if (itemRefs.length > MAX_SPINE_ITEMS) truncated = true;
   for (const { itemRef } of prioritizedRefs) {
     if (documents.length >= MAX_DOCUMENTS || totalChars >= MAX_TOTAL_TEXT_CHARS) {
@@ -114,7 +116,7 @@ export async function extractEpubContentEvidence(absolutePath: string): Promise<
     if (!item || !['application/xhtml+xml', 'text/html'].includes(item.mediaType.toLowerCase())) continue;
 
     const file = findInZip(zip, item.href, opfDirectory);
-    if (!file) continue;
+    if (!file || excluded.has(file.path)) continue;
     if (file.uncompressedSize > MAX_DOCUMENT_BYTES) {
       truncated = true;
       continue;
